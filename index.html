@@ -122,9 +122,13 @@ button:disabled { cursor: default; }
 
 /* ---------- Pauses ---------- */
 .hero-title .i { width: 26px; height: 26px; stroke-width: 2.4; margin-right: 6px; vertical-align: -2px; }
-.pause-next { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left; font-size: 14.5px; color: var(--ink-2); margin-top: -4px; }
-.pause-next .i { color: var(--dusk); }
-.pause-next strong { color: var(--ink); margin-right: 4px; }
+.next-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left; font-size: 14.5px; color: var(--ink-2); margin-top: -6px; }
+.next-line > .i { color: var(--dusk); }
+.next-line > span:first-of-type { flex: 1; min-width: 0; }
+.next-line strong { color: var(--ink); margin-right: 4px; }
+.next-line .nl-act { flex: none; color: #4450B8; font-weight: 650; font-size: 14px; }
+@media (prefers-color-scheme: dark) { .next-line .nl-act { color: var(--dusk); } }
+.next-line:active { background: var(--sunk); }
 .hatch, .ws.paused, .day.paused, .wk.paused, .sw.paused { background: repeating-linear-gradient(135deg, var(--line-2) 0 2px, transparent 2px 6px); }
 .ws.paused { opacity: 0.9; }
 .wk.paused { color: var(--muted); }
@@ -136,6 +140,27 @@ button:disabled { cursor: default; }
 .tl-row.paused .tl-none { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; background: repeating-linear-gradient(135deg, var(--sunk) 0 3px, transparent 3px 7px); }
 .tl-row.paused .tl-none .i { width: 14px; height: 14px; stroke-width: 2.4; }
 .st-ic.paused { background: var(--sunk); color: var(--muted); }
+
+/* ---------- A night's own schedule ---------- */
+.nt-planrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: -6px; }
+.nt-planrow p { margin: 0; color: var(--ink-2); }
+.nt-planrow .link { padding: 2px 0; font-size: 14.5px; }
+.tl-band.adj, .sw.band.adj { box-shadow: inset 0 0 0 1.5px var(--dusk); }
+.ws.adjusted { background: var(--good); box-shadow: inset 0 -3px 0 var(--dusk); }
+.day.adjusted { background: var(--good-soft); }
+.day.adjusted .dv { color: var(--good); }
+.day { position: relative; }
+.adj-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--dusk); }
+.sw.hit.adj { position: relative; }
+.sw.hit.adj::after { content: ""; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--dusk); }
+.tally { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tally div { background: var(--surface); padding: 8px 10px; min-width: 0; }
+.tally dt { font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tally dd { margin: 2px 0 0; font: 600 20px/1.1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; }
+.tally .grp.kept { background: var(--good-soft); }
+.tally .grp.kept dt, .tally .grp.kept dd { color: var(--good); }
+.tally .grp.slipped { background: var(--bad-soft); }
+.tally .grp.slipped dt, .tally .grp.slipped dd { color: var(--bad); }
 
 /* ---------- Nights not logged ---------- */
 .todo { display: grid; gap: 8px; }
@@ -486,23 +511,34 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
     for (const d of Object.keys(state.nights)) if (!s || d < s) s = d;
     return s;
   }
-  // hit (on schedule), miss, paused, unlogged (it happened and isn't logged), future, or before (you started)
+  // The schedule for one night: its own, if you changed it for that night (an early appointment), else your usual one
+  function planFor(state, d) {
+    const a = state.adjust && state.adjust[d];
+    if (a) return { bed: a.bed, wake: a.wake, adj: true, note: a.note || "" };
+    const n = nightOf(state, d);
+    if (n) return { bed: n.planBed, wake: n.planWake, adj: !!n.adj, note: "" };
+    return state.sched ? { bed: state.sched.bed, wake: state.sched.wake, adj: false, note: "" } : null;
+  }
+  // hit (kept your usual schedule), adjusted (kept that night's own schedule), miss, paused,
+  // unlogged (it happened and isn't logged), future, or before (you started)
   function nightStatus(state, d, cur) {
     if (pauseOf(state, d)) return "paused";
     const n = nightOf(state, d);
-    if (n) return n.hit ? "hit" : "miss";
+    if (n) return n.hit ? (n.adj ? "adjusted" : "hit") : "miss";
     if (d > cur) return "future";
     const since = sinceDay(state);
     return since && d >= since ? "unlogged" : "before";
   }
+  // hits are nights kept: on your usual schedule (onSchedule) or on that night's own schedule (adjusted)
   function stats(state, a, b) {
-    let logged = 0, hits = 0, mins = 0;
+    let logged = 0, hits = 0, adjusted = 0, mins = 0;
     for (const d of Object.keys(state.nights)) {
       if (d < a || d > b || pauseOf(state, d)) continue;
       const n = state.nights[d];
-      logged++; if (n.hit) hits++; mins += nightMins(n);
+      logged++; mins += nightMins(n);
+      if (n.hit) { hits++; if (n.adj) adjusted++; }
     }
-    return { logged, hits, misses: logged - hits, mins, avg: logged ? mins / logged : null };
+    return { logged, hits, misses: logged - hits, adjusted, onSchedule: hits - adjusted, mins, avg: logged ? mins / logged : null };
   }
 
   // Goals are kept with the day they were set, so changing one doesn't rejudge weeks that are over
@@ -538,14 +574,16 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
     const status = !goal ? "none" : goal.n === 0 ? "paused" : st.hits >= goal.n ? "hit" : st.hits + left < goal.n ? "miss" : "open";
     // Nights that have happened since you started, not counting paused ones, so "12 of 28 logged" can be shown
     const happened = since && from <= to ? diffDays(from, to) + 1 - pausedIn(state, from, to) : 0;
-    return { status, goal, left, need: goal ? Math.max(0, goal.n - st.hits) : 0, over: cur > b, happened, paused: pausedIn(state, from, b), ...st };
+    // Kept and slipped: slipped is nights missed plus nights that have happened and aren't logged
+    const notLogged = Math.max(0, happened - st.logged);
+    return { status, goal, left, need: goal ? Math.max(0, goal.n - st.hits) : 0, over: cur > b, happened, paused: pausedIn(state, from, b), notLogged, slipped: st.misses + notLogged, ...st };
   }
 
   // ---------- Saved data ----------
   const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
   const num = (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; return Number.isFinite(n) ? n : null; };
   const posInt = (v) => { const n = num(v); return n !== null && n >= 0 ? Math.round(n) : null; };
-  function blankState(since) { return { v: 1, since: since || null, sched: null, goalLog: [], nights: {}, pauses: [] }; }
+  function blankState(since) { return { v: 1, since: since || null, sched: null, goalLog: [], nights: {}, pauses: [], adjust: {} }; }
   // Tidy anything loaded (from this phone or a backup) so the app can trust it
   function normState(raw, cur) {
     const s = blankState(cur);
@@ -572,7 +610,12 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
       const n = nights[d];
       if (!isDate(d) || !n || !isTime(n.bed) || !isTime(n.wake) || n.bed === n.wake) continue;
       const planOk = isTime(n.planBed) && isTime(n.planWake) && n.planBed !== n.planWake;
-      s.nights[d] = { hit: !!n.hit, bed: n.bed, wake: n.wake, planBed: planOk ? n.planBed : n.bed, planWake: planOk ? n.planWake : n.wake, at: str(n.at, 40) };
+      s.nights[d] = { hit: !!n.hit, bed: n.bed, wake: n.wake, planBed: planOk ? n.planBed : n.bed, planWake: planOk ? n.planWake : n.wake, adj: !!n.adj, at: str(n.at, 40) };
+    }
+    const adjust = raw.adjust && typeof raw.adjust === "object" ? raw.adjust : {};
+    for (const d of Object.keys(adjust)) {
+      const a = adjust[d];
+      if (isDate(d) && a && isTime(a.bed) && isTime(a.wake) && a.bed !== a.wake) s.adjust[d] = { bed: a.bed, wake: a.wake, note: str(a.note, 40).trim() };
     }
     return s;
   }
@@ -581,7 +624,7 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
     localToday, addDays, diffDays, dayIndex, weekStart, monthKey, monthStart, monthEnd, addMonths, eachDay, monthWeeks, isDate,
     fmtMD, fmtDay, weekday, fmtMonth, fmtRange, currentNight, MONTHS,
     isTime, toMin, fmtTime, sleepMins, bedPos, fmtDur, fmtDurShort, nightMins, offBy,
-    nightOf, pauseOf, pausedIn, sinceDay, nightStatus, stats, goalAt, setGoal, periodGoal, periodStatus, blankState, normState
+    nightOf, pauseOf, pausedIn, planFor, sinceDay, nightStatus, stats, goalAt, setGoal, periodGoal, periodStatus, blankState, normState
   };
 });
 
@@ -615,6 +658,13 @@ function offText(n) {
   const o = E.offBy(n), part = (m, what) => (m === 0 ? `${what} on time` : `${what} ${E.fmtDur(Math.abs(m))} ${m > 0 ? "late" : "early"}`);
   return `${part(o.bed, "Went to sleep")}, ${part(o.wake, "woke up")}.`;
 }
+// How a night's own schedule differs from your usual one: "To bed 30m earlier, up 1h earlier."
+function shiftText(p, u) {
+  const o = E.offBy({ bed: p.bed, wake: p.wake, planBed: u.bed, planWake: u.wake });
+  const part = (m, what) => (m === 0 ? `${what} at the usual time` : `${what} ${E.fmtDur(Math.abs(m))} ${m > 0 ? "later" : "earlier"}`);
+  return `${part(o.bed, "To bed")}, ${part(o.wake, "up")}.`;
+}
+const planTimes = (pl) => `${E.fmtTime(pl.bed)} to ${E.fmtTime(pl.wake)}`;
 // On a night that runs from noon to noon, the clock hour at a position ("10 PM", "12 AM")
 function hourLabel(pos) { const h = (12 + Math.round(pos / 60)) % 24; return `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`; }
 
@@ -652,7 +702,7 @@ function commit(msg, prev, action) {
 }
 function logNight(d, night, prev) {
   S.st.nights[d] = night;
-  commit(`${nightName(d)}: ${night.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(night))} of sleep`, prev);
+  commit(`${nightName(d)}: ${night.hit ? (night.adj ? "kept its adjusted schedule" : "on schedule") : "missed"}, ${E.fmtDur(E.nightMins(night))} of sleep`, prev);
 }
 
 // ---------- Rendering ----------
@@ -716,10 +766,10 @@ ACT.cal = (el) => { S.calMonth = E.addMonths(S.calMonth || E.monthKey(S.cur), Nu
 ACT["cal-now"] = () => { S.calMonth = null; render(); };
 // One tap: last night went to plan
 ACT.hit = (el) => {
-  const d = el.dataset.date, sc = S.st.sched;
-  if (!sc || E.nightOf(S.st, d)) return;
+  const d = el.dataset.date, pl = E.planFor(S.st, d);
+  if (!pl || E.nightOf(S.st, d)) return;
   const prev = clone(S.st);
-  logNight(d, { hit: true, bed: sc.bed, wake: sc.wake, planBed: sc.bed, planWake: sc.wake, at: nowISO() }, prev);
+  logNight(d, { hit: true, bed: pl.bed, wake: pl.wake, planBed: pl.bed, planWake: pl.wake, adj: pl.adj, at: nowISO() }, prev);
 };
 ACT["save-sched"] = () => {
   const bed = $("#su-bed").value, wake = $("#su-wake").value, err = $("#su-err");
@@ -745,7 +795,7 @@ document.addEventListener("input", (e) => {
 // ---------- Sleep ----------
 function viewSleep() {
   if (!S.st.sched) return setupHero();
-  return hero(S.cur) + nextPause() + notLogged() + goalCards() + pastResults() + timeline();
+  return hero(S.cur) + tonightLine() + nextAdjusted() + nextPause() + notLogged() + goalCards() + pastResults() + timeline();
 }
 function setupHero() {
   return `<section class="hero setup"><h1 class="hero-title">Set your sleep schedule</h1><p class="hero-note">When you plan to fall asleep and wake up. Each morning you say whether you kept to it.</p>
@@ -762,12 +812,13 @@ function hero(d) {
       <div class="hero-actions">${pz.to > d ? `<button class="btn dawn" data-act="end-pause" data-id="${esc(pz.id)}">End it now</button>` : ""}<button class="btn on-night" data-act="pause" data-id="${esc(pz.id)}">Change pause</button></div></section>`;
   }
   const top = `<p class="hero-date">${esc(E.fmtDay(d))}</p><h1 class="hero-title">Last night</h1>`;
+  const pl = E.planFor(S.st, d) || sc;
   if (!n) {
-    return `<section class="hero" aria-label="Last night">${top}<p class="hero-q">Did you sleep on schedule?</p><p class="hero-note">${E.fmtTime(sc.bed)} to ${E.fmtTime(sc.wake)}, ${E.fmtDur(E.sleepMins(sc.bed, sc.wake))}</p>
+    return `<section class="hero" aria-label="Last night">${top}<p class="hero-q">${pl.adj ? "Did you keep your adjusted schedule?" : "Did you sleep on schedule?"}</p><p class="hero-note">${planTimes(pl)}, ${E.fmtDur(E.sleepMins(pl.bed, pl.wake))}${pl.adj ? `, adjusted${pl.note ? ` for ${esc(pl.note)}` : ""}` : ""}</p>
       <div class="hero-actions"><button class="btn dawn" data-act="hit" data-date="${d}">${ICON.check}On schedule</button><button class="btn on-night" data-act="night" data-date="${d}" data-mode="miss">${ICON.x}Missed</button></div></section>`;
   }
   return `<section class="hero" aria-label="Last night">${top}
-    <div class="hero-result"><p class="hero-big">${E.fmtDur(E.nightMins(n))}<span> of sleep</span></p><span class="pill ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check + "On schedule" : ICON.x + "Missed"}</span></div>
+    <div class="hero-result"><p class="hero-big">${E.fmtDur(E.nightMins(n))}<span> of sleep</span></p><span class="pill ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check + (n.adj ? "Adjusted schedule" : "On schedule") : ICON.x + "Missed"}</span></div>
     ${nightBar(n)}${n.hit ? "" : `<p class="hero-note">${esc(offText(n))}</p>`}
     <button class="link on-night" data-act="night" data-date="${d}">Change last night</button></section>`;
 }
@@ -778,10 +829,25 @@ function nightBar(n) {
   return `<div class="nbar" aria-hidden="true"><div class="nb-track"><i class="nb-band" style="left:${pct(pb)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i><i class="nb-sleep" style="left:${pct(b)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></div>
     <div class="nb-times"><span style="left:${pct(b)}%">${E.fmtTime(n.bed)}</span><span style="right:${(100 - pct(w)).toFixed(2)}%">${E.fmtTime(n.wake)}</span></div></div>`;
 }
+// Tonight's schedule, with a way to change it for just tonight (an early appointment tomorrow)
+function tonightLine() {
+  const t = E.addDays(S.cur, 1);
+  if (E.pauseOf(S.st, t)) return "";
+  const pl = E.planFor(S.st, t);
+  return `<button class="next-line" data-act="night" data-date="${t}">${ICON.moon}<span><strong>Tonight</strong> ${planTimes(pl)}${pl.adj ? `, adjusted${pl.note ? ` for ${esc(pl.note)}` : ""}` : ""}</span><span class="nl-act">Change</span></button>`;
+}
+// The next night this week with its own schedule, after tonight
+function nextAdjusted() {
+  for (let i = 2; i <= 7; i++) {
+    const d = E.addDays(S.cur, i), a = S.st.adjust[d];
+    if (a && !E.pauseOf(S.st, d)) return `<button class="next-line" data-act="night" data-date="${d}">${ICON.moon}<span><strong>${esc(nightName(d))}</strong> ${planTimes(a)}, adjusted${a.note ? ` for ${esc(a.note)}` : ""}</span><span class="nl-act">Change</span></button>`;
+  }
+  return "";
+}
 // A pause coming up in the next month
 function nextPause() {
   const pz = S.st.pauses.find((x) => x.from > S.cur && x.from <= E.addDays(S.cur, 31));
-  return pz ? `<button class="pause-next" data-act="pause" data-id="${esc(pz.id)}">${ICON.pause}<span><strong>Pause planned</strong> ${esc(pauseName(pz))}, ${esc(pauseRange(pz))}</span></button>` : "";
+  return pz ? `<button class="next-line" data-act="pause" data-id="${esc(pz.id)}">${ICON.pause}<span><strong>Pause planned</strong> ${esc(pauseName(pz))}, ${esc(pauseRange(pz))}</span></button>` : "";
 }
 // Nights in the last two weeks you haven't logged
 function notLogged() {
@@ -802,7 +868,7 @@ function goalCards() {
   const we = E.addDays(ws, 6), wp = E.periodStatus(S.st, "week", ws, we, S.cur);
   const strip = E.eachDay(ws, we).map((d) => `<i class="ws ${E.nightStatus(S.st, d, S.cur)}"></i>`).join("");
   const mp = E.periodStatus(S.st, "month", E.monthStart(mk), E.monthEnd(mk), S.cur);
-  return `<section class="goals" aria-label="Nights on schedule">${goalCard(wl, wp, `<div class="wstrip" aria-hidden="true">${strip}</div>`, `data-act="week" data-start="${ws}"`)}${goalCard(ml, mp, mp.goal ? bar(mp.hits / mp.goal.n) : "", `data-act="month" data-month="${mk}"`)}</section>`;
+  return `<section class="goals" aria-label="Nights kept">${goalCard(wl, wp, `<div class="wstrip" aria-hidden="true">${strip}</div>`, `data-act="week" data-start="${ws}"`)}${goalCard(ml, mp, mp.goal ? bar(mp.hits / mp.goal.n) : "", `data-act="month" data-month="${mk}"`)}</section>`;
 }
 function goalCard(label, p, viz, attrs) {
   if (p.status === "paused") return `<button class="gcard paused" ${attrs}><span class="g-label">${label}</span><span class="g-big">Paused</span><span class="g-of">every night, so no goal</span>${viz}<span class="g-status">${ICON.pause}Not counted</span></button>`;
@@ -810,7 +876,7 @@ function goalCard(label, p, viz, attrs) {
   const status = p.status === "hit" ? `<span class="good-t">${ICON.check}Goal hit</span>` : p.status === "miss" ? `<span class="bad-t">${ICON.x}${p.over ? "Missed" : "Out of reach"}</span>`
     : p.status === "open" ? `<span>${p.need} more to go</span>` : `<span class="link">Set a goal</span>`;
   const notes = (p.goal && p.goal.from ? `<small>Counted from ${E.fmtMD(p.goal.from)}</small>` : "") + (p.paused ? `<small>${plural(p.paused, "night")} paused</small>` : "");
-  return `<button class="gcard ${p.status}" ${p.status === "none" ? 'data-act="settings"' : attrs}><span class="g-label">${label}</span><span class="g-big">${big}</span><span class="g-of">nights on schedule${notes}</span>${viz}<span class="g-avg">${p.avg !== null ? `Avg ${E.fmtDur(p.avg)} a night` : "No nights logged"}</span><span class="g-status">${status}</span></button>`;
+  return `<button class="gcard ${p.status}" ${p.status === "none" ? 'data-act="settings"' : attrs}><span class="g-label">${label}</span><span class="g-big">${big}</span><span class="g-of">nights kept${notes}</span>${viz}<span class="g-avg">${p.avg !== null ? `Avg ${E.fmtDur(p.avg)} a night` : "No nights logged"}</span><span class="g-status">${status}</span></button>`;
 }
 // "4 of 5", or "6, goal 5" once you've beaten it
 const ofGoal = (hits, n) => (hits <= n ? `${hits} of ${n}` : `${hits}, goal ${n}`);
@@ -830,13 +896,13 @@ function pastChip(label, p, attrs) {
 // The last 7 nights on one clock: each night's sleep against its planned window
 function timeline() {
   const st = S.st, days = E.eachDay(E.addDays(S.cur, -6), S.cur), sc = st.sched, since = E.sinceDay(st);
-  const plan = (n) => (n ? [n.planBed, n.planWake] : [sc.bed, sc.wake]);
+  const plan = (d) => { const pl = E.planFor(st, d) || sc; return [pl.bed, pl.wake]; };
   let lo = E.bedPos(sc.bed), hi = lo + E.sleepMins(sc.bed, sc.wake);
   for (const d of days) {
-    const n = E.nightOf(st, d);
-    if (!n || E.pauseOf(st, d)) continue;
-    const b = E.bedPos(n.bed), pb = E.bedPos(n.planBed);
-    lo = Math.min(lo, b, pb); hi = Math.max(hi, b + E.nightMins(n), pb + E.sleepMins(n.planBed, n.planWake));
+    if (E.pauseOf(st, d)) continue;
+    const n = E.nightOf(st, d), [pbT, pwT] = plan(d), pb = E.bedPos(pbT);
+    lo = Math.min(lo, pb); hi = Math.max(hi, pb + E.sleepMins(pbT, pwT));
+    if (n) { const b = E.bedPos(n.bed); lo = Math.min(lo, b); hi = Math.max(hi, b + E.nightMins(n)); }
   }
   lo = Math.floor((lo - 30) / 60) * 60; hi = Math.ceil((hi + 30) / 60) * 60;
   const span = hi - lo, pct = (m) => ((m - lo) / span) * 100, step = span <= 720 ? 120 : 180;
@@ -844,8 +910,8 @@ function timeline() {
   for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) ticks.push(m);
   const grid = ticks.map((m) => `<i class="tl-tick" style="left:${pct(m).toFixed(2)}%"></i>`).join("");
   const rows = days.map((d) => {
-    const n = E.nightOf(st, d), [pbT, pwT] = plan(n), pb = E.bedPos(pbT), pw = pb + E.sleepMins(pbT, pwT);
-    const band = `<i class="tl-band" style="left:${pct(pb).toFixed(2)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i>`;
+    const n = E.nightOf(st, d), [pbT, pwT] = plan(d), pb = E.bedPos(pbT), pw = pb + E.sleepMins(pbT, pwT), adj = (E.planFor(st, d) || {}).adj;
+    const band = `<i class="tl-band${adj ? " adj" : ""}" style="left:${pct(pb).toFixed(2)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i>`;
     const pz = E.pauseOf(st, d);
     if (pz) return `<li><button class="tl-row paused" data-act="pause" data-id="${esc(pz.id)}" aria-label="${esc(nightName(d))}: paused, ${esc(pauseName(pz))}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}<span class="tl-none">${ICON.pause}${esc(pauseName(pz))}</span></span><span class="tl-dur">–</span></button></li>`;
     if (!n) {
@@ -853,13 +919,13 @@ function timeline() {
       return `<li><button class="tl-row ${before ? "before" : "unlogged"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${before ? "before you started" : "not logged"}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}${before ? "" : `<span class="tl-none">Not logged</span>`}</span><span class="tl-dur">–</span></button></li>`;
     }
     const b = E.bedPos(n.bed), w = b + E.nightMins(n);
-    return `<li><button class="tl-row ${n.hit ? "hit" : "miss"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${n.hit ? "on schedule" : "missed"}, ${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}, ${E.fmtDur(w - b)}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}<i class="tl-sleep" style="left:${pct(b).toFixed(2)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></span><span class="tl-dur">${E.fmtDurShort(w - b)}${n.hit ? "" : `<span class="tl-miss" aria-hidden="true">${ICON.x}</span>`}</span></button></li>`;
+    return `<li><button class="tl-row ${n.hit ? "hit" : "miss"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${n.hit ? (n.adj ? "kept its adjusted schedule" : "on schedule") : "missed"}, ${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}, ${E.fmtDur(w - b)}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}<i class="tl-sleep" style="left:${pct(b).toFixed(2)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></span><span class="tl-dur">${E.fmtDurShort(w - b)}${n.hit ? "" : `<span class="tl-miss" aria-hidden="true">${ICON.x}</span>`}</span></button></li>`;
   }).join("");
   const axis = ticks.map((m) => `<span style="left:${pct(m).toFixed(2)}%">${hourLabel(m)}</span>`).join("");
   const s7 = E.stats(st, days[0], days[6]);
   return `<section class="tl" aria-label="The last 7 nights"><div class="tl-head"><h2 class="h2">Last 7 nights</h2><span class="muted small">${s7.avg !== null ? `Avg ${E.fmtDur(s7.avg)}` : ""}</span></div>
     <div class="tl-axis" aria-hidden="true"><span class="tl-day"></span><span class="tl-labels">${axis}</span><span class="tl-dur"></span></div><ol class="tl-rows">${rows}</ol>
-    <p class="legend"><span><i class="sw band"></i>Your schedule</span><span><i class="sw sleep"></i>Your sleep</span></p></section>`;
+    <p class="legend"><span><i class="sw band"></i>Your schedule</span>${days.some((d) => (E.planFor(st, d) || {}).adj && !E.pauseOf(st, d)) ? `<span><i class="sw band adj"></i>Adjusted</span>` : ""}<span><i class="sw sleep"></i>Your sleep</span></p></section>`;
 }
 
 // ---------- Calendar ----------
@@ -875,20 +941,20 @@ function viewCalendar() {
     const p = E.periodStatus(st, "week", ws, we, S.cur), since = E.sinceDay(st), future = ws > S.cur || (!p.logged && (!since || we < since));
     const res = p.status === "hit" ? ", goal hit" : p.status === "miss" ? ", goal missed" : "";
     if (p.status === "paused") grid += `<button class="wk paused" data-act="week" data-start="${ws}" aria-label="Week of ${esc(E.fmtRange(ws, we))}: paused"><span class="wv">${ICON.pause}</span><span class="wp">Paused</span></button>`;
-    else grid += `<button class="wk ${p.status}" data-act="week" data-start="${ws}"${future ? " disabled" : ""} aria-label="Week of ${esc(E.fmtRange(ws, we))}: ${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits} nights on schedule${p.avg !== null ? `, average ${esc(E.fmtDur(p.avg))}` : ""}${res}"><span class="wv">${future || (!p.logged && p.status === "none") ? "" : p.goal ? `${p.hits}/${p.goal.n}` : p.hits}</span><span class="wp">${p.avg !== null ? E.fmtDurShort(p.avg) : ""}</span></button>`;
+    else grid += `<button class="wk ${p.status}" data-act="week" data-start="${ws}"${future ? " disabled" : ""} aria-label="Week of ${esc(E.fmtRange(ws, we))}: ${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits} nights kept${p.avg !== null ? `, average ${esc(E.fmtDur(p.avg))}` : ""}${res}"><span class="wv">${future || (!p.logged && p.status === "none") ? "" : p.goal ? `${p.hits}/${p.goal.n}` : p.hits}</span><span class="wp">${p.avg !== null ? E.fmtDurShort(p.avg) : ""}</span></button>`;
   }
   const nav = `<div class="cal-nav"><button class="icon-btn" data-act="cal" data-d="-1" aria-label="Previous month">${ICON.left}</button><h1 class="cal-title">${esc(E.fmtMonth(mk))}</h1><button class="icon-btn" data-act="cal" data-d="1" aria-label="Next month">${ICON.right}</button><span class="spacer"></span>${mk === E.monthKey(S.cur) ? "" : `<button class="btn ghost sm" data-act="cal-now">This month</button>`}</div>`;
   return `${nav}${periodCard(mp, "month", 'data-act="settings"')}<section class="calcard"><div class="cal">${grid}</div>
-    <p class="legend"><span><i class="sw hit"></i>On schedule</span><span><i class="sw miss"></i>Missed</span><span><i class="sw unlogged"></i>Not logged</span>${anyPause ? `<span><i class="sw paused"></i>Paused</span>` : ""}</p>
-    <p class="legend sub">The week column is nights on schedule against your weekly goal, and the average sleep.</p></section>`;
+    <p class="legend"><span><i class="sw hit"></i>On schedule</span><span><i class="sw hit adj"></i>Adjusted</span><span><i class="sw miss"></i>Missed</span><span><i class="sw unlogged"></i>Not logged</span>${anyPause ? `<span><i class="sw paused"></i>Paused</span>` : ""}</p>
+    <p class="legend sub">The week column is nights kept against your weekly goal, and the average sleep. Tap a night ahead to give it its own schedule.</p></section>`;
 }
 function dayCell(d, ms, me) {
   const s = E.nightStatus(S.st, d, S.cur), n = E.nightOf(S.st, d);
   const val = s === "paused" ? "" : n ? E.fmtDurShort(E.nightMins(n)) : s === "unlogged" ? "–" : "";
   const cls = ["day", s, d < ms || d > me ? "out" : "", d === S.cur ? "last" : ""].filter(Boolean).join(" ");
-  const pz = s === "paused" ? E.pauseOf(S.st, d) : null;
-  const what = pz ? `paused, ${pauseName(pz)}` : n ? `${n.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "not logged" : s === "future" ? "coming up" : "before you started";
-  return `<button class="${cls}" ${pz ? `data-act="pause" data-id="${esc(pz.id)}" data-date="${d}"` : `data-act="night" data-date="${d}"`}${s === "future" ? " disabled" : ""} aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}: ${what}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${val}</span></button>`;
+  const pz = s === "paused" ? E.pauseOf(S.st, d) : null, adj = !pz && !!S.st.adjust[d];
+  const what = pz ? `paused, ${pauseName(pz)}` : n ? `${n.hit ? (n.adj ? "kept its adjusted schedule" : "on schedule") : "missed"}, ${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "not logged" : s === "future" ? (adj ? "adjusted schedule planned" : "coming up") : "before you started";
+  return `<button class="${cls}${adj ? " has-adj" : ""}" ${pz ? `data-act="pause" data-id="${esc(pz.id)}" data-date="${d}"` : `data-act="night" data-date="${d}"`} aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}: ${what}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${val}</span>${adj ? `<i class="adj-dot" aria-hidden="true"></i>` : ""}</button>`;
 }
 // A week or month: nights on schedule against the goal, green once it's hit and red once it can't be
 function periodCard(p, kind, goalAttr) {
@@ -897,7 +963,12 @@ function periodCard(p, kind, goalAttr) {
     : p.status === "open" ? `<span class="pill">${p.need} more to go</span>` : `<button class="link" ${goalAttr}>Set a ${kind}ly goal</button>`;
   const foot = (p.logged ? `Avg ${E.fmtDur(p.avg)} a night, ${E.fmtDur(p.mins)} in all. ${p.logged} of ${plural(p.happened, "night")} logged.` : p.happened ? `No nights logged yet, ${plural(p.happened, "night")} so far.` : "Nothing to log yet.")
     + (p.paused ? ` ${plural(p.paused, "night")} paused and left out.` : "");
-  return `<div class="pcard ${p.status}"><div class="pc-top"><p class="pc-big"><strong>${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits}</strong><span>nights on schedule${p.goal && p.goal.from ? `, from ${E.fmtMD(p.goal.from)}` : ""}</span></p>${status}</div>${p.goal ? bar(p.hits / p.goal.n) : ""}<p class="pc-foot">${foot}</p></div>`;
+  return `<div class="pcard ${p.status}"><div class="pc-top"><p class="pc-big"><strong>${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits}</strong><span>nights kept${p.goal && p.goal.from ? `, from ${E.fmtMD(p.goal.from)}` : ""}</span></p>${status}</div>${p.goal ? bar(p.hits / p.goal.n) : ""}${tally(p)}<p class="pc-foot">${foot}</p></div>`;
+}
+// Kept (on schedule or adjusted) and slipped (missed or not logged)
+function tally(p) {
+  const cell = (label, n, cls) => `<div${cls ? ` class="${cls}"` : ""}><dt>${label}</dt><dd>${n}</dd></div>`;
+  return `<dl class="tally">${cell("Kept", p.hits, "grp kept")}${cell("On schedule", p.onSchedule)}${cell("Adjusted", p.adjusted)}${cell("Slipped", p.slipped, "grp slipped")}${cell("Missed", p.misses)}${cell("Not logged", p.notLogged)}</dl>`;
 }
 function openWeek(ws) {
   const we = E.addDays(ws, 6);
@@ -909,7 +980,8 @@ function openWeek(ws) {
       if (pz) return `<li><button class="srow" data-x="pause" data-id="${esc(pz.id)}"><span class="st-ic paused">${ICON.pause}</span><span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${esc(pauseName(pz))}</span></span><span class="sr-side muted">Paused</span></button></li>`;
       const side = n ? `${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "Not logged" : s === "future" ? "" : "–";
       const icon = n ? `<span class="st-ic ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check : ICON.x}</span>` : `<span class="st-ic"></span>`;
-      return `<li><button class="srow" data-x="night" data-date="${d}"${s === "future" ? " disabled" : ""}>${icon}<span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${n ? `${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}` : esc(E.fmtMD(d))}</span></span><span class="sr-side">${side}</span></button></li>`;
+      const sub = n ? `${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}${n.adj ? ", adjusted" : ""}` : S.st.adjust[d] ? `${E.fmtMD(d)}, adjusted to ${planTimes(S.st.adjust[d])}` : E.fmtMD(d);
+      return `<li><button class="srow" data-x="night" data-date="${d}">${icon}<span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${esc(sub)}</span></span><span class="sr-side">${side}</span></button></li>`;
     }).join("");
     sh.body.innerHTML = periodCard(p, "week", 'data-x="goal"') + `<ul class="srows">${rows}</ul>`;
   };
@@ -925,58 +997,119 @@ function openWeek(ws) {
 
 // ---------- One night ----------
 function openNight(d, mode) {
-  if (!E.isDate(d) || d > S.cur) return;
+  if (!E.isDate(d)) return;
+  if (d > S.cur) { openPlan(d); return; }
   const pz = E.pauseOf(S.st, d);
   if (pz) { openPause(pz.id); return; }
-  const n0 = E.nightOf(S.st, d), plan = n0 ? { bed: n0.planBed, wake: n0.planWake } : S.st.sched;
-  if (!plan) { toast("Set your sleep schedule first."); openSettings(); return; }
+  if (!E.planFor(S.st, d)) { toast("Set your sleep schedule first."); openSettings(); return; }
+  const n0 = E.nightOf(S.st, d), p0 = E.planFor(S.st, d);
   const sh = openSheet({ title: nightName(d) });
-  let hit = mode === "miss" ? false : n0 ? n0.hit : null;
-  let bed = n0 && !n0.hit ? n0.bed : plan.bed, wake = n0 && !n0.hit ? n0.wake : plan.wake;
+  let hit = mode === "miss" ? false : n0 ? n0.hit : null, touched = !!(n0 && !n0.hit);
+  let bed = touched ? n0.bed : p0.bed, wake = touched ? n0.wake : p0.wake;
   const B = sh.body;
   const live = () => {
-    const el = $("#nt-live", B);
+    const el = $("#nt-live", B), pl = E.planFor(S.st, d);
     if (!el) return;
     if (!E.isTime(bed) || !E.isTime(wake) || bed === wake) { el.textContent = ""; return; }
-    const n = { bed, wake, planBed: plan.bed, planWake: plan.wake };
+    const n = { bed, wake, planBed: pl.bed, planWake: pl.wake };
     el.textContent = `${E.fmtDur(E.nightMins(n))} of sleep. ${offText(n)}`;
   };
   const draw = () => {
+    const pl = E.planFor(S.st, d);
+    if (!touched) { bed = pl.bed; wake = pl.wake; }
     B.innerHTML = `<p class="nt-date">${esc(withYear(d))}${d === S.cur ? ", last night" : ""}</p>
-      <p class="nt-q">Did you sleep on schedule?</p>
-      <div class="seg" role="radiogroup" aria-label="Did you sleep on schedule?"><button role="radio" aria-checked="${hit === true}" data-x="hit">${ICON.check}On schedule</button><button role="radio" aria-checked="${hit === false}" data-x="miss">${ICON.x}Missed</button></div>
-      ${hit === null ? `<p class="nt-plan">Your schedule: ${E.fmtTime(plan.bed)} to ${E.fmtTime(plan.wake)}</p>` : hit ? `<p class="nt-plan">${E.fmtTime(plan.bed)} to ${E.fmtTime(plan.wake)}, ${E.fmtDur(E.sleepMins(plan.bed, plan.wake))} of sleep</p>`
-        : `<div class="grid2">${field("Went to sleep", `<input type="time" id="nt-bed" value="${esc(bed)}">`)}${field("Woke up", `<input type="time" id="nt-wake" value="${esc(wake)}">`)}</div><p class="nt-live" id="nt-live" aria-live="polite"></p>`}
+      <div class="nt-planrow"><p>${pl.adj ? `<strong>Adjusted for this night:</strong> ${planTimes(pl)}${pl.note ? `, ${esc(pl.note)}` : ""}` : `Your schedule: ${planTimes(pl)}`}</p><button class="link" data-x="plan">${pl.adj ? "Change" : "Change for this night"}</button></div>
+      <p class="nt-q">Did you keep to it?</p>
+      <div class="seg" role="radiogroup" aria-label="Did you keep to it?"><button role="radio" aria-checked="${hit === true}" data-x="hit">${ICON.check}On schedule</button><button role="radio" aria-checked="${hit === false}" data-x="miss">${ICON.x}Missed</button></div>
+      ${hit === true ? `<p class="nt-plan">${planTimes(pl)}, ${E.fmtDur(E.sleepMins(pl.bed, pl.wake))} of sleep</p>`
+        : hit === false ? `<div class="grid2">${field("Went to sleep", `<input type="time" id="nt-bed" value="${esc(bed)}">`)}${field("Woke up", `<input type="time" id="nt-wake" value="${esc(wake)}">`)}</div><p class="nt-live" id="nt-live" aria-live="polite"></p>` : ""}
       <p class="form-err" id="nt-err" role="alert" hidden></p>`;
     live();
   };
+  sh.refresh = draw;
   draw();
   sh.setFoot(n0 ? `<button class="btn ghost danger-t" data-x="delete">${ICON.trash}Remove</button><button class="btn night" data-x="save">Save</button>` : `<button class="btn night block" data-x="save">Save</button>`);
   B.addEventListener("click", (e) => {
     const el = e.target.closest("[data-x]");
-    if (!el || (el.dataset.x !== "hit" && el.dataset.x !== "miss")) return;
+    if (!el) return;
+    if (el.dataset.x === "plan") { openPlan(d); return; }
+    if (el.dataset.x !== "hit" && el.dataset.x !== "miss") return;
     hit = el.dataset.x === "hit"; draw();
     const f = hit ? $("[data-x=hit]", B) : $("#nt-bed", B);
     if (f) f.focus();
   });
   B.addEventListener("input", (e) => {
-    if (e.target.id === "nt-bed") bed = e.target.value;
-    if (e.target.id === "nt-wake") wake = e.target.value;
+    if (e.target.id === "nt-bed") { bed = e.target.value; touched = true; }
+    if (e.target.id === "nt-wake") { wake = e.target.value; touched = true; }
     $("#nt-err", B).hidden = true; live();
   });
   const err = (m) => { const e = $("#nt-err", B); e.textContent = m; e.hidden = false; };
   sh.foot.onclick = (e) => {
     const el = e.target.closest("[data-x]");
     if (!el) return;
-    const prev = clone(S.st);
+    const prev = clone(S.st), pl = E.planFor(S.st, d);
     if (el.dataset.x === "delete") { delete S.st.nights[d]; sh.close(true); commit(`Removed ${nightName(d)}`, prev); return; }
     if (hit === null) return err("Pick On schedule or Missed.");
-    if (hit) { sh.close(true); logNight(d, { hit: true, bed: plan.bed, wake: plan.wake, planBed: plan.bed, planWake: plan.wake, at: nowISO() }, prev); return; }
+    if (hit) { sh.close(true); logNight(d, { hit: true, bed: pl.bed, wake: pl.wake, planBed: pl.bed, planWake: pl.wake, adj: pl.adj, at: nowISO() }, prev); return; }
     if (!E.isTime(bed) || !E.isTime(wake)) return err("Pick when you went to sleep and woke up.");
     if (bed === wake) return err("Those are the same time. Check them.");
     if (E.sleepMins(bed, wake) > 20 * 60) return err("That's over 20 hours. Check the times.");
     sh.close(true);
-    logNight(d, { hit: false, bed, wake, planBed: plan.bed, planWake: plan.wake, at: nowISO() }, prev);
+    logNight(d, { hit: false, bed, wake, planBed: pl.bed, planWake: pl.wake, adj: pl.adj, at: nowISO() }, prev);
+  };
+}
+
+// ---------- One night's own schedule ----------
+// For a known conflict, like an 8 AM appointment: that night is judged against its own times, every other night against your usual ones
+function openPlan(d) {
+  const sc = S.st.sched;
+  if (!sc) { toast("Set your sleep schedule first."); openSettings(); return; }
+  const pz = E.pauseOf(S.st, d);
+  if (pz) { openPause(pz.id); return; }
+  const a0 = S.st.adjust[d] || null, n0 = E.nightOf(S.st, d);
+  const usual = n0 && !n0.adj ? { bed: n0.planBed, wake: n0.planWake } : sc;
+  const sh = openSheet({ title: nightName(d) });
+  const when = d === E.addDays(S.cur, 1) ? ", tonight" : d === S.cur ? ", last night" : "";
+  sh.body.innerHTML = `<p class="nt-date">${esc(withYear(d))}${when}</p><p class="nt-plan">Your usual schedule: ${planTimes(usual)}</p>
+    <h3 class="h3 first">This night's schedule</h3>
+    <div class="grid2">${field("Bedtime", `<input type="time" id="pl-bed" value="${esc(a0 ? a0.bed : usual.bed)}">`)}${field("Wake up", `<input type="time" id="pl-wake" value="${esc(a0 ? a0.wake : usual.wake)}">`)}</div>
+    <p class="nt-live" id="pl-live" aria-live="polite"></p>
+    ${field("Reason", `<input id="pl-note" maxlength="40" autocomplete="off" autocapitalize="sentences" value="${esc(a0 ? a0.note : "")}" placeholder="8 AM appointment">`, "Optional")}
+    <p class="muted small">Keep to these times and the night counts as kept, on an adjusted schedule. Every other night stays on your usual one.</p>
+    <p class="form-err" id="pl-err" role="alert" hidden></p>`;
+  sh.setFoot(a0 ? `<button class="btn ghost" data-x="usual">Use usual</button><button class="btn night" data-x="save">Save</button>` : `<button class="btn night block" data-x="save">Save</button>`);
+  const B = sh.body, err = (m) => { const x = $("#pl-err", B); x.textContent = m; x.hidden = false; };
+  const live = () => {
+    const bed = $("#pl-bed", B).value, wake = $("#pl-wake", B).value;
+    $("#pl-err", B).hidden = true;
+    $("#pl-live", B).textContent = E.isTime(bed) && E.isTime(wake) && bed !== wake ? `${E.fmtDur(E.sleepMins(bed, wake))} of sleep. ${shiftText({ bed, wake }, usual)}` : "";
+  };
+  B.addEventListener("input", live); B.addEventListener("change", live); live();
+  // A logged night follows its schedule: "on schedule" means you slept those times
+  const sync = (pl) => {
+    const n = S.st.nights[d];
+    if (!n) return;
+    n.planBed = pl.bed; n.planWake = pl.wake; n.adj = pl.adj;
+    if (n.hit) { n.bed = pl.bed; n.wake = pl.wake; }
+  };
+  sh.foot.onclick = (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el) return;
+    const prev = clone(S.st);
+    if (el.dataset.x === "usual") {
+      delete S.st.adjust[d]; sync({ bed: usual.bed, wake: usual.wake, adj: false });
+      sh.close(true); commit(`${nightName(d)}: back to your usual schedule`, prev); return;
+    }
+    const bed = $("#pl-bed", B).value, wake = $("#pl-wake", B).value, note = $("#pl-note", B).value.trim().slice(0, 40), m = schedError(bed, wake);
+    if (m) return err(m);
+    if (bed === usual.bed && wake === usual.wake) {
+      if (!a0) return err("That's your usual schedule. Change a time, or close this.");
+      delete S.st.adjust[d]; sync({ bed, wake, adj: false });
+      sh.close(true); commit(`${nightName(d)}: back to your usual schedule`, prev); return;
+    }
+    S.st.adjust[d] = { bed, wake, note }; sync({ bed, wake, adj: true });
+    sh.close(true);
+    commit(`${nightName(d)}: ${planTimes({ bed, wake })}${note ? `, ${note}` : ""}`, prev);
   };
 }
 
@@ -1038,7 +1171,7 @@ async function openSettings() {
     <p class="muted small" id="st-len">${E.fmtDur(E.sleepMins(sc.bed, sc.wake))} a night. Changing it doesn't change nights you've already logged.</p>
     <h3 class="h3">Goals</h3>
     <div class="grid2">${field("Each week", `<span class="unit-in"><input id="st-week" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.weekN || ""}" placeholder="None"><span>of 7</span></span>`)}${field("Each month", `<span class="unit-in"><input id="st-month" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.monthN || ""}" placeholder="None"><span>nights</span></span>`)}</div>
-    <p class="muted small">Nights on schedule. Leave a box empty for no goal. A change counts from this week and month on.</p>
+    <p class="muted small">Nights kept: on your usual schedule, or on a night's own adjusted one. Leave a box empty for no goal. A change counts from this week and month on.</p>
     <p class="form-err" id="st-err" role="alert" hidden></p>
     <h3 class="h3">Pauses</h3>
     <p class="muted small">For times you can't keep your schedule, like travel or a busy week. Paused nights don't count either way.</p>
