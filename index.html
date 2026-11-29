@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sleep Tracker</title>
+<meta name="description" content="Your sleep schedule, whether you kept to it each night, and how much you sleep each day, week and month. Your data stays on this device.">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0F1E" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sleep">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,400..700,100,0&display=swap">
+<style>
+/* Sleep Tracker: night indigo and morning apricot. Each night is drawn as a bar that runs from dusk to dawn,
+   over the window you planned. Fraunces (soft) for headings and the numbers that matter, the phone's own font for the rest. */
+:root {
+  --paper: #F2F2F7; --surface: #FFFFFF; --sunk: #EAEAF2; --ink: #191C33; --ink-2: #44485F; --muted: #686C86; --line: #E0E1EB; --line-2: #CDCFDD;
+  --night: #232A61; --night-edge: #232A61; --on-night: #F3F3FF; --on-night-2: #C3C6EA; --night-line: rgba(255, 255, 255, 0.22);
+  --dusk: #6772D6; --dawn: #F5A97F; --dawn-ink: #2A1C14; --band: #E3E5FA; --band-edge: #B9BEF0;
+  --good: #1F8A5B; --good-soft: #E2F2E9; --bad: #C2413A; --bad-soft: #FBE6E4;
+  --scrim: rgba(18, 20, 40, 0.45);
+  --serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --tab-h: 62px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0D0F1E; --surface: #171A2E; --sunk: #20243C; --ink: #ECEDF8; --ink-2: #CBCDE0; --muted: #9A9DB6; --line: #2A2E47; --line-2: #3B4060;
+    --night: #252C66; --night-edge: #343C80; --on-night-2: #BEC2EC;
+    --dusk: #7C86E8; --dawn: #F4B08A; --band: #262B52; --band-edge: #4A5297;
+    --good: #46C08A; --good-soft: #15302A; --bad: #F07A72; --bad-soft: #3B1D24;
+    --scrim: rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.45 var(--ui); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 3px solid var(--dusk); outline-offset: 2px; }
+.hero :focus-visible { outline-color: var(--dawn); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; margin: 0; }
+.spacer { flex: 1; }
+.good-t { color: var(--good); font-weight: 650; }
+.bad-t { color: var(--bad); font-weight: 650; }
+.serif, .h1, .h2, .h3 { font-family: var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; }
+
+/* ---------- Frame ---------- */
+.app { max-width: 620px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
+.topbar { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 0 6px; }
+.wordmark { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 21px/1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -0.01em; }
+.mark { width: 26px; height: 12px; border-radius: 999px; background: linear-gradient(90deg, var(--dusk), var(--dawn)); flex: none; }
+.view { padding: 6px 0 calc(var(--tab-h) + 36px + env(safe-area-inset-bottom)); display: grid; gap: 16px; align-content: start; }
+.loading { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 80px 16px; color: var(--muted); }
+.spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--dusk); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Tab bar ---------- */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(2, 1fr); max-width: 620px; margin: 0 auto;
+  padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+@media (min-width: 640px) { .tabbar { border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; } }
+.tab { position: relative; display: grid; justify-items: center; gap: 3px; min-height: 50px; padding: 5px 0 3px; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.tab[aria-current="page"] { color: var(--ink); }
+.tab[aria-current="page"]::after { content: ""; position: absolute; bottom: -1px; width: 28px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--dusk), var(--dawn)); }
+
+/* ---------- Buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-weight: 650; font-size: 16px; white-space: nowrap; }
+.btn.sm { min-height: 38px; padding: 0 12px; font-size: 14.5px; border-radius: 10px; gap: 6px; }
+.btn.block { width: 100%; }
+.btn.dawn { background: var(--dawn); color: var(--dawn-ink); }
+.btn.night { background: var(--night); color: var(--on-night); }
+@media (prefers-color-scheme: dark) { .btn.night { background: #3B45A0; } }
+.btn.ghost { background: var(--surface); border-color: var(--line-2); color: var(--ink); }
+.btn.on-night { background: transparent; border-color: var(--night-line); color: var(--on-night); }
+.btn.danger-t { color: var(--bad); }
+.btn:active:not(:disabled) { filter: brightness(0.94); }
+.icon-btn { width: 44px; height: 44px; display: inline-grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--ink); padding: 0; flex: none; }
+.icon-btn:active { background: var(--sunk); }
+.link { border: 0; background: none; padding: 6px 0; color: var(--dusk); font-weight: 650; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-align: left; }
+@media (prefers-color-scheme: light) { .link { color: #4450B8; } }
+.link.on-night { color: var(--on-night-2); font-size: 14.5px; justify-self: start; }
+
+/* ---------- Last night ---------- */
+.hero { background: var(--night); color: var(--on-night); border: 1px solid var(--night-edge); border-radius: 22px; padding: 18px 18px 18px; display: grid; gap: 8px; }
+.hero-date { margin: 0; color: var(--on-night-2); font-size: 14.5px; font-weight: 600; }
+.hero-title { margin: 0; font: 600 30px/1.1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -0.015em; }
+.hero-q { margin: 6px 0 0; font-size: 18px; font-weight: 600; }
+.hero-note { margin: 0; color: var(--on-night-2); font-size: 15px; }
+.hero-actions { display: flex; gap: 10px; margin-top: 8px; }
+.hero-actions .btn { flex: 1 1 0; }
+.hero .field-l { color: var(--on-night-2); }
+.hero input { background: rgba(255, 255, 255, 0.08); border-color: var(--night-line); color: var(--on-night); color-scheme: dark; }
+.hero .form-err { color: #FFB4AE; }
+.hero.setup { gap: 12px; }
+.hero-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.hero-big { margin: 0; font: 600 40px/1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -0.02em; }
+.hero-big span { font: 500 16px/1 var(--ui); color: var(--on-night-2); letter-spacing: 0; margin-left: 4px; }
+.hero .pill.hit { background: rgba(70, 192, 138, 0.18); color: #7FE0B2; }
+.hero .pill.miss { background: rgba(240, 122, 114, 0.18); color: #FFADA6; }
+
+/* The signature: a night drawn from dusk to dawn, over the window you planned */
+.nbar { display: grid; gap: 6px; margin: 6px 0 2px; }
+.nb-track { position: relative; height: 22px; }
+.nb-band { position: absolute; top: 0; bottom: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.nb-sleep { position: absolute; top: 5px; bottom: 5px; border-radius: 6px; background: linear-gradient(90deg, var(--dusk), var(--dawn)); }
+.nb-times { position: relative; height: 18px; color: var(--on-night-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.nb-times span { position: absolute; top: 0; white-space: nowrap; }
+
+/* ---------- Nights not logged ---------- */
+.todo { display: grid; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px dashed var(--line-2); background: var(--surface); font-weight: 600; font-size: 14.5px; }
+.chip.ghost { border-style: solid; color: var(--muted); }
+
+/* ---------- This week and this month ---------- */
+.goals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gcard { display: grid; gap: 2px; align-content: start; min-width: 0; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.gcard:active { background: var(--sunk); }
+.gcard > span { display: block; }
+.g-label { font-size: 14px; font-weight: 600; color: var(--muted); }
+.g-big { font: 600 30px/1.1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; margin-top: 2px; }
+.g-big span { font: 500 15px/1 var(--ui); color: var(--muted); }
+.g-of { font-size: 13.5px; color: var(--muted); margin-bottom: 6px; }
+.g-of small { display: block; font-size: 12.5px; }
+.g-avg { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+.g-status { font-size: 14px; color: var(--muted); }
+.g-status .i { width: 16px; height: 16px; vertical-align: -3px; margin-right: 3px; stroke-width: 2.4; }
+.gcard.hit { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.gcard.miss { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.wstrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.ws { height: 10px; border-radius: 3px; background: var(--sunk); }
+.ws.hit { background: var(--good); }
+.ws.miss { background: var(--bad); }
+.ws.unlogged { background: none; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.ws.before { background: none; }
+.mbar { display: block; position: relative; height: 10px; border-radius: 5px; background: var(--sunk); overflow: hidden; }
+.mbar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--good); }
+.past { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -6px; }
+.past-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 12px 6px 10px; border-radius: 999px; border: 0; font-size: 14px; text-align: left; }
+.past-chip .i { width: 17px; height: 17px; stroke-width: 2.5; }
+.past-chip.hit { background: var(--good-soft); color: var(--good); }
+.past-chip.miss { background: var(--bad-soft); color: var(--bad); }
+
+/* ---------- The last 7 nights ---------- */
+.h1 { margin: 0; font-weight: 600; font-size: 26px; line-height: 1.15; }
+.h2 { margin: 0; font-weight: 600; font-size: 20px; line-height: 1.2; }
+.h3 { margin: 10px 0 -4px; font-weight: 600; font-size: 18px; line-height: 1.2; }
+.h3.first, .todo .h3 { margin-top: 0; }
+.todo .h3 { margin-bottom: 0; }
+.tl { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 12px 12px; display: grid; gap: 6px; }
+.tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 4px; }
+.tl-axis, .tl-row { display: grid; grid-template-columns: 34px 1fr 56px; align-items: center; gap: 8px; }
+.tl-labels { position: relative; height: 16px; }
+.tl-labels span { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tl-row { width: 100%; min-height: 40px; padding: 0 4px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.tl-row:active { background: var(--sunk); }
+.tl-day { font-size: 13.5px; font-weight: 650; color: var(--ink-2); }
+.tl-track { position: relative; height: 26px; }
+.tl-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.tl-band { position: absolute; top: 2px; bottom: 2px; border-radius: 7px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-edge); }
+.tl-sleep { position: absolute; top: 7px; bottom: 7px; border-radius: 6px; background: linear-gradient(90deg, var(--dusk), var(--dawn)); }
+.tl-none { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.tl-row.unlogged .tl-band { background: none; box-shadow: inset 0 0 0 1.5px var(--line-2); border: 0; }
+.tl-row.before .tl-band { opacity: 0.4; }
+.tl-dur { display: flex; align-items: center; justify-content: flex-end; gap: 3px; font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tl-miss { color: var(--bad); display: inline-grid; }
+.tl-miss .i { width: 15px; height: 15px; stroke-width: 2.6; }
+.tl-row.miss .tl-day { color: var(--bad); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 4px 0; font-size: 13px; color: var(--muted); }
+.legend.sub { margin-top: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+.sw.band { background: var(--band); box-shadow: inset 0 0 0 1px var(--band-edge); }
+.sw.sleep { background: linear-gradient(90deg, var(--dusk), var(--dawn)); height: 8px; }
+.sw.hit { background: var(--good-soft); box-shadow: inset 0 0 0 1.5px var(--good); }
+.sw.miss { background: var(--bad-soft); box-shadow: inset 0 0 0 1.5px var(--bad); }
+.sw.unlogged { box-shadow: inset 0 0 0 1.5px var(--line-2); }
+
+/* ---------- Calendar ---------- */
+.cal-nav { display: flex; align-items: center; gap: 2px; margin: 0 0 -4px -10px; }
+.cal-title { margin: 0 4px; font: 600 22px/1.2 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; min-width: 0; }
+.pcard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: grid; gap: 8px; }
+.pc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pc-big { margin: 0; display: grid; gap: 2px; }
+.pc-big strong { font: 600 28px/1.1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; }
+.pc-big span { color: var(--muted); font-size: 14.5px; }
+.pc-foot { margin: 0; color: var(--ink-2); font-size: 14.5px; }
+.pcard .link { padding: 2px 0; font-size: 14.5px; }
+.pcard.hit { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.pcard.miss { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 650; background: var(--sunk); color: var(--ink-2); white-space: nowrap; }
+.pill .i { width: 16px; height: 16px; stroke-width: 2.5; }
+.pill.hit { background: var(--good-soft); color: var(--good); }
+.pill.miss { background: var(--bad-soft); color: var(--bad); }
+.calcard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 10px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.25fr); gap: 3px; }
+.dow { font-size: 12px; font-weight: 600; color: var(--muted); text-align: center; padding-bottom: 2px; }
+.day, .wk { min-width: 0; aspect-ratio: 1 / 1.08; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 4px 3px 5px; border: 1px solid transparent; border-radius: 8px; background: none; text-align: left; font-variant-numeric: tabular-nums; }
+.dn { font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1; }
+.dv { font-size: 11px; font-weight: 650; line-height: 1; white-space: nowrap; letter-spacing: -0.02em; color: var(--muted); max-width: 100%; overflow: hidden; }
+.day.hit { background: var(--good-soft); }
+.day.hit .dv { color: var(--good); }
+.day.miss { background: var(--bad-soft); }
+.day.miss .dv { color: var(--bad); }
+.day.unlogged { border: 1.5px dashed var(--line-2); }
+.day.out { opacity: 0.42; }
+.day.future .dn { color: var(--muted); }
+.day.last { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.wk { background: var(--sunk); align-items: center; justify-content: center; gap: 3px; }
+.wv { font-size: 12.5px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.wp { font-size: 11px; color: var(--muted); line-height: 1; white-space: nowrap; }
+.wk.hit { background: var(--good-soft); color: var(--good); }
+.wk.miss { background: var(--bad-soft); color: var(--bad); }
+.wk.hit .wp, .wk.miss .wp { color: inherit; opacity: 0.85; }
+.wk:disabled { background: none; }
+
+/* ---------- Sheets ---------- */
+html.sheet-open, html.sheet-open body { overflow: hidden; }
+.sheet-wrap { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+.sheet-backdrop { position: absolute; inset: 0; background: var(--scrim); animation: fade 0.18s ease-out; }
+.sheet { position: relative; width: 100%; max-width: 560px; max-height: calc(100% - 28px - env(safe-area-inset-top)); display: flex; flex-direction: column; background: var(--paper); border-radius: 20px 20px 0 0; animation: slide 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sheet-head { display: flex; align-items: center; gap: 6px; padding: 10px max(10px, env(safe-area-inset-right)) 8px max(18px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.sheet-head h2 { margin: 0; flex: 1; min-width: 0; font: 600 20px/1.2 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 16px max(16px, env(safe-area-inset-right)) 22px max(16px, env(safe-area-inset-left)); display: grid; grid-auto-rows: max-content; gap: 14px; align-content: start; }
+.sheet-foot { display: flex; gap: 10px; padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: var(--paper); }
+.sheet-foot .btn { flex: 1; }
+@media (min-width: 700px) {
+  .sheet-wrap { align-items: center; padding: 24px; }
+  .sheet { border-radius: 20px; max-height: min(820px, calc(100% - 48px)); }
+  .sheet-foot { border-radius: 0 0 20px 20px; padding-bottom: 12px; }
+}
+@keyframes slide { from { transform: translateY(32px); } to { transform: none; } }
+@keyframes rise { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+@keyframes fade { from { opacity: 0; } }
+.nt-date { margin: -6px 0 0; color: var(--muted); font-size: 14.5px; }
+.nt-q { margin: 0 0 -4px; font-weight: 650; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seg button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border-radius: 12px; border: 1.5px solid var(--line-2); background: var(--surface); font-weight: 650; }
+.seg button[aria-checked="true"][data-x="hit"] { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+.seg button[aria-checked="true"][data-x="miss"] { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.nt-plan { margin: 0; color: var(--ink-2); }
+.nt-live { margin: -2px 0 0; color: var(--ink-2); font-size: 15px; min-height: 1.4em; }
+.srows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.srows li + li { border-top: 1px solid var(--line); }
+.srow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; background: none; text-align: left; }
+.srow:active:not(:disabled) { background: var(--sunk); }
+.srow:disabled { color: var(--muted); }
+.sr-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.sr-main strong { font-weight: 650; }
+.sr-main span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.sr-side { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
+.st-ic { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; }
+.st-ic .i { width: 15px; height: 15px; stroke-width: 2.8; }
+.st-ic.hit { background: var(--good-soft); color: var(--good); }
+.st-ic.miss { background: var(--bad-soft); color: var(--bad); }
+
+/* ---------- Forms ---------- */
+.field { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.field-l { font-weight: 600; font-size: 15px; }
+.field-h { color: var(--muted); font-size: 13.5px; }
+:where(input:not([type=checkbox]):not([type=file])) { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); font-size: 17px; }
+input[type=time] { min-width: 0; -webkit-appearance: none; appearance: none; display: block; }
+input[type=time]::-webkit-date-and-time-value { text-align: left; }
+input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.unit-in { display: flex; align-items: center; gap: 8px; }
+.unit-in > span { color: var(--muted); font-weight: 600; flex: none; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.form-err { margin: 0; color: var(--bad); font-weight: 600; }
+.file { position: relative; overflow: hidden; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.restore { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); }
+.restore p { margin: 0; }
+.row-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.row-btns .btn { flex: 1 1 auto; }
+
+/* ---------- Toast ---------- */
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tab-h) + 22px + env(safe-area-inset-bottom)); z-index: 60; width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; background: var(--ink); color: var(--paper); border-radius: 12px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); animation: rise 0.2s ease-out; }
+.toast button { border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; flex: none; }
+html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar"><p class="wordmark"><span class="mark" aria-hidden="true"></span>Sleep Tracker</p><span class="spacer"></span><button class="icon-btn" data-act="settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></header>
+  <main class="view" id="view"></main>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+/* Storage on this device: IndexedDB, falling back to localStorage, then memory.
+   Its own database, key prefix and channel, so the other apps on this site are left alone. */
+(function () {
+  "use strict";
+  const DB_NAME = "sleep-tracker", LS_KEY = "sleep:state";
+  let idb = null, mode = "memory", mem = null;
+  const listeners = new Set();
+  let chan = null;
+  try { chan = new BroadcastChannel("sleep-tracker"); chan.onmessage = () => listeners.forEach((fn) => fn()); } catch (e) { chan = null; }
+  window.addEventListener("storage", (e) => { if (e.key === LS_KEY && mode === "local") listeners.forEach((fn) => fn()); });
+
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains("kv")) req.result.createObjectStore("kv", { keyPath: "k" }); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error("blocked"));
+    });
+  }
+  async function init() {
+    try { idb = await openIdb(); mode = "idb"; } catch (e) {
+      try { localStorage.setItem("sleep:test", "1"); localStorage.removeItem("sleep:test"); mode = "local"; } catch (e2) { mode = "memory"; }
+    }
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
+    return mode;
+  }
+  function load() {
+    if (mode === "idb") {
+      return new Promise((resolve, reject) => {
+        const q = idb.transaction("kv", "readonly").objectStore("kv").get("state");
+        q.onsuccess = () => resolve(q.result ? q.result.v : null);
+        q.onerror = () => reject(q.error);
+      });
+    }
+    try {
+      const raw = mode === "local" ? localStorage.getItem(LS_KEY) : mem;
+      return Promise.resolve(raw ? JSON.parse(raw) : null);
+    } catch (e) { return Promise.resolve(null); }
+  }
+  const quota = (e) => { const err = new Error("save failed"); err.code = e && (e.name === "QuotaExceededError" || e.code === 22) ? "quota" : "other"; return err; };
+  function save(state) {
+    const done = () => { if (chan) try { chan.postMessage("changed"); } catch (e) { /* closed */ } };
+    if (mode === "idb") {
+      return new Promise((resolve, reject) => {
+        let tx;
+        try { tx = idb.transaction("kv", "readwrite"); tx.objectStore("kv").put({ k: "state", v: state }); } catch (e) { reject(quota(e)); return; }
+        tx.oncomplete = () => { done(); resolve(); };
+        tx.onerror = () => reject(quota(tx.error));
+        tx.onabort = () => reject(quota(tx.error));
+      });
+    }
+    try {
+      if (mode === "local") localStorage.setItem(LS_KEY, JSON.stringify(state)); else mem = JSON.stringify(state);
+      done();
+      return Promise.resolve();
+    } catch (e) { return Promise.reject(quota(e)); }
+  }
+  async function persisted() { try { return !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (e) { return false; } }
+  // On a phone, the share sheet saves the file (Save to Files); elsewhere it downloads
+  async function saveFile(name, text, type) {
+    const blob = new Blob([text], { type });
+    const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    if (mobile && typeof File === "function" && navigator.canShare) {
+      const file = new File([blob], name, { type });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); return "shared"; }
+        catch (e) { if (e && e.name === "AbortError") return "cancelled"; }
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return "downloaded";
+  }
+  window.Store = { init, load, save, persisted, saveFile, mode: () => mode, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+})();
+
+</script>
+<script>
+/* Sleep Tracker logic: dates, sleep times and durations, nights on schedule, goals. No DOM, so it can be tested on its own.
+   A night is named by the evening it starts: Friday night is the night you go to bed on Friday. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.Engine = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // ---------- Dates (local, YYYY-MM-DD; weeks run Monday to Sunday) ----------
+  const pad = (n) => String(n).padStart(2, "0");
+  const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fromISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+  const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && toISO(fromISO(s)) === s;
+  function localToday(now) { return toISO(now ? new Date(now) : new Date()); }
+  function addDays(s, n) { const d = fromISO(s); d.setDate(d.getDate() + n); return toISO(d); }
+  function diffDays(a, b) { return Math.round((fromISO(b) - fromISO(a)) / 86400000); }
+  function dayIndex(s) { return (fromISO(s).getDay() + 6) % 7; }   // Monday 0 … Sunday 6
+  function weekStart(s) { return addDays(s, -dayIndex(s)); }
+  const monthKey = (s) => s.slice(0, 7);
+  const monthStart = (mk) => `${mk}-01`;
+  function monthEnd(mk) { const [y, m] = mk.split("-").map(Number); return toISO(new Date(y, m, 0, 12)); }
+  function addMonths(mk, n) { const [y, m] = mk.split("-").map(Number); const d = new Date(y, m - 1 + n, 1, 12); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; }
+  function eachDay(a, b) { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; }
+  function monthWeeks(mk) { const out = []; for (let w = weekStart(monthStart(mk)); w <= monthEnd(mk); w = addDays(w, 7)) out.push(w); return out; }
+
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const MON3 = MONTHS.map((m) => m.slice(0, 3));
+  const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  function fmtMD(s) { const d = fromISO(s); return `${MON3[d.getMonth()]} ${d.getDate()}`; }
+  function fmtDay(s) { return `${DOW[dayIndex(s)]}, ${fmtMD(s)}`; }
+  const weekday = (s) => DOW[dayIndex(s)];
+  function fmtMonth(mk) { const [y, m] = mk.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; }
+  function fmtRange(a, b) {
+    const da = fromISO(a), db = fromISO(b);
+    return da.getMonth() === db.getMonth() ? `${MON3[da.getMonth()]} ${da.getDate()}–${db.getDate()}` : `${fmtMD(a)} – ${fmtMD(b)}`;
+  }
+  // The last night that has happened. Before 4 AM you may still be up, so it's the night before.
+  function currentNight(now) {
+    const d = now ? new Date(now) : new Date();
+    return addDays(toISO(d), d.getHours() < 4 ? -2 : -1);
+  }
+
+  // ---------- Times of day ("23:30") and how long you slept ----------
+  const isTime = (t) => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  function fmtTime(t) {
+    const h = Number(t.slice(0, 2)), m = t.slice(3);
+    return `${((h + 11) % 12) + 1}:${m} ${h < 12 ? "AM" : "PM"}`;
+  }
+  // Minutes from going to sleep to waking up, across midnight
+  function sleepMins(bed, wake) { return isTime(bed) && isTime(wake) ? (toMin(wake) - toMin(bed) + 1440) % 1440 : 0; }
+  // Where a bedtime sits on a night that runs from noon to noon (so 12:40 AM comes after 11 PM)
+  const bedPos = (t) => (toMin(t) - 720 + 1440) % 1440;
+  // "7h 45m", "8h", "45m"
+  function fmtDur(min) {
+    const m = Math.round(min || 0), h = Math.floor(m / 60), r = m % 60;
+    return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`;
+  }
+  // Calendar cells: "7h45", "8h", "45m"
+  function fmtDurShort(min) {
+    const m = Math.round(min || 0), h = Math.floor(m / 60), r = m % 60;
+    return h ? (r ? `${h}h${pad(r)}` : `${h}h`) : `${r}m`;
+  }
+  const nightMins = (n) => sleepMins(n.bed, n.wake);
+  // How far off schedule a night was, in minutes (positive is later than planned)
+  function offBy(n) {
+    const bed = bedPos(n.bed) - bedPos(n.planBed);
+    const wake = bedPos(n.bed) + nightMins(n) - (bedPos(n.planBed) + sleepMins(n.planBed, n.planWake));
+    return { bed, wake };
+  }
+
+  // ---------- Nights, weeks and months ----------
+  const nightOf = (state, d) => state.nights[d] || null;
+  // The first night that counts: the night you started, or an earlier night you logged
+  function sinceDay(state) {
+    let s = state.since || null;
+    for (const d of Object.keys(state.nights)) if (!s || d < s) s = d;
+    return s;
+  }
+  // hit (on schedule), miss, unlogged (it happened and isn't logged), future, or before (you started)
+  function nightStatus(state, d, cur) {
+    const n = nightOf(state, d);
+    if (n) return n.hit ? "hit" : "miss";
+    if (d > cur) return "future";
+    const since = sinceDay(state);
+    return since && d >= since ? "unlogged" : "before";
+  }
+  function stats(state, a, b) {
+    let logged = 0, hits = 0, mins = 0;
+    for (const d of Object.keys(state.nights)) {
+      if (d < a || d > b) continue;
+      const n = state.nights[d];
+      logged++; if (n.hit) hits++; mins += nightMins(n);
+    }
+    return { logged, hits, misses: logged - hits, mins, avg: logged ? mins / logged : null };
+  }
+
+  // Goals are kept with the day they were set, so changing one doesn't rejudge weeks that are over
+  function goalAt(log, date) {
+    let g = { weekN: null, monthN: null };
+    for (const x of log || []) if (x.date <= date) g = { weekN: x.weekN, monthN: x.monthN };
+    return g;
+  }
+  function setGoal(log, date, weekN, monthN) {
+    return (log || []).filter((x) => x.date !== date).concat([{ date, weekN: weekN || null, monthN: monthN || null }]).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  // The goal for one week or month: the one in place when it ends, cut down for nights before you started
+  function periodGoal(state, kind, a, b) {
+    const full = goalAt(state.goalLog, b)[kind === "week" ? "weekN" : "monthN"];
+    if (!(full > 0)) return null;
+    const since = sinceDay(state);
+    if (since && since > b) return null;
+    const nights = diffDays(a, b) + 1, from = since && since > a ? since : null;
+    const counted = from ? diffDays(from, b) + 1 : nights;
+    const n = Math.min(counted, from ? Math.max(1, Math.round((full * counted) / nights)) : Math.min(full, nights));
+    return { n, full, from, counted };
+  }
+  // hit (green) as soon as the goal is reached, miss (red) once it can't be, else open.
+  // Nights you haven't logged can still count until the week or month is over; after that they count as off schedule.
+  function periodStatus(state, kind, a, b, cur) {
+    const goal = periodGoal(state, kind, a, b), st = stats(state, a, b);
+    let left = 0;
+    if (cur <= b) {
+      const since = sinceDay(state), from = since && since > a ? since : a;
+      for (const d of eachDay(from, b)) if (!nightOf(state, d)) left++;
+    }
+    const status = !goal ? "none" : st.hits >= goal.n ? "hit" : st.hits + left < goal.n ? "miss" : "open";
+    // Nights that have happened since you started, so "12 of 28 logged" can be shown
+    const since = sinceDay(state), from = since && since > a ? since : a, to = cur < b ? cur : b;
+    const happened = since && from <= to ? diffDays(from, to) + 1 : 0;
+    return { status, goal, left, need: goal ? Math.max(0, goal.n - st.hits) : 0, over: cur > b, happened, ...st };
+  }
+
+  // ---------- Saved data ----------
+  const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+  const num = (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; return Number.isFinite(n) ? n : null; };
+  const posInt = (v) => { const n = num(v); return n !== null && n >= 0 ? Math.round(n) : null; };
+  function blankState(since) { return { v: 1, since: since || null, sched: null, goalLog: [], nights: {} }; }
+  // Tidy anything loaded (from this phone or a backup) so the app can trust it
+  function normState(raw, cur) {
+    const s = blankState(cur);
+    if (!raw || typeof raw !== "object") return s;
+    s.since = isDate(raw.since) ? raw.since : s.since;
+    const sc = raw.sched;
+    if (sc && isTime(sc.bed) && isTime(sc.wake) && sc.bed !== sc.wake) s.sched = { bed: sc.bed, wake: sc.wake };
+    const byDate = new Map();
+    for (const g of Array.isArray(raw.goalLog) ? raw.goalLog : []) {
+      if (!g || !isDate(g.date)) continue;
+      const w = posInt(g.weekN), m = posInt(g.monthN);
+      byDate.set(g.date, { date: g.date, weekN: w >= 1 && w <= 7 ? w : null, monthN: m >= 1 && m <= 31 ? m : null });
+    }
+    s.goalLog = Array.from(byDate.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const nights = raw.nights && typeof raw.nights === "object" ? raw.nights : {};
+    for (const d of Object.keys(nights)) {
+      const n = nights[d];
+      if (!isDate(d) || !n || !isTime(n.bed) || !isTime(n.wake) || n.bed === n.wake) continue;
+      const planOk = isTime(n.planBed) && isTime(n.planWake) && n.planBed !== n.planWake;
+      s.nights[d] = { hit: !!n.hit, bed: n.bed, wake: n.wake, planBed: planOk ? n.planBed : n.bed, planWake: planOk ? n.planWake : n.wake, at: str(n.at, 40) };
+    }
+    return s;
+  }
+
+  return {
+    localToday, addDays, diffDays, dayIndex, weekStart, monthKey, monthStart, monthEnd, addMonths, eachDay, monthWeeks, isDate,
+    fmtMD, fmtDay, weekday, fmtMonth, fmtRange, currentNight, MONTHS,
+    isTime, toMin, fmtTime, sleepMins, bedPos, fmtDur, fmtDurShort, nightMins, offBy,
+    nightOf, sinceDay, nightStatus, stats, goalAt, setGoal, periodGoal, periodStatus, blankState, normState
+  };
+});
+
+</script>
+<script>
+(function () {
+"use strict";
+/* Sleep Tracker screens: Sleep (last night, this week and month, the last 7 nights), Calendar and Settings.
+   The build wraps this file in one scope. */
+const E = window.Engine, DB = window.Store;
+
+// ---------- Small utilities ----------
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const nowISO = () => new Date().toISOString();
+const cssId = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, "\\$&"));
+function stamp(iso) { try { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+function withYear(d) { return d.slice(0, 4) === S.today.slice(0, 4) ? E.fmtMD(d) : `${E.fmtMD(d)}, ${d.slice(0, 4)}`; }
+function intIn(v) { const s = String(v === null || v === undefined ? "" : v).trim(); if (!s) return null; return /^\d+$/.test(s) ? Number(s) : NaN; }
+const nightName = (d) => `${E.weekday(d)} night`;
+const shortDay = (d) => E.weekday(d).slice(0, 3);
+// "Went to sleep 1h 40m late, woke up 30m late."
+function offText(n) {
+  const o = E.offBy(n), part = (m, what) => (m === 0 ? `${what} on time` : `${what} ${E.fmtDur(Math.abs(m))} ${m > 0 ? "late" : "early"}`);
+  return `${part(o.bed, "Went to sleep")}, ${part(o.wake, "woke up")}.`;
+}
+// On a night that runs from noon to noon, the clock hour at a position ("10 PM", "12 AM")
+function hourLabel(pos) { const h = (12 + Math.round(pos / 60)) % 24; return `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`; }
+
+const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  x: ic('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+  check: ic('<path d="M5 12.5l4.5 4.5L19 7"/>'),
+  left: ic('<path d="M15 6l-6 6 6 6"/>'),
+  right: ic('<path d="M9 6l6 6-6 6"/>'),
+  moon: ic('<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z"/>'),
+  cal: ic('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
+  sliders: ic('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+  trash: ic('<path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
+  download: ic('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>'),
+  upload: ic('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14"/>')
+};
+
+// ---------- State ----------
+const TABS = ["sleep", "calendar"];
+const S = { booted: false, today: E.localToday(), cur: E.currentNight(), st: E.blankState(E.currentNight()), tab: "sleep", calMonth: null, dirty: false };
+try { const t = localStorage.getItem("sleep:tab"); if (TABS.includes(t)) S.tab = t; } catch (e) { /* first run */ }
+if (TABS.includes(location.hash.slice(1))) S.tab = location.hash.slice(1);
+function meta() { try { return JSON.parse(localStorage.getItem("sleep:meta") || "{}") || {}; } catch (e) { return {}; } }
+function setMeta(m) { try { localStorage.setItem("sleep:meta", JSON.stringify(Object.assign(meta(), m))); } catch (e) { /* ignore */ } }
+
+// ---------- Saving ----------
+function saveErr(e) { toast(e && e.code === "quota" ? "Couldn't save: this phone is out of storage space." : "Couldn't save that. Try again."); }
+function save() { return DB.save(S.st).catch(saveErr); }
+// Save, redraw, and offer Undo when there's something to undo
+function commit(msg, prev, action) {
+  save(); render(); refreshSheets();
+  if (msg) toast(msg, prev ? { label: "Undo", run: () => { S.st = prev; save(); render(); refreshSheets(); } } : action || null);
+}
+function logNight(d, night, prev) {
+  S.st.nights[d] = night;
+  commit(`${nightName(d)}: ${night.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(night))} of sleep`, prev);
+}
+
+// ---------- Rendering ----------
+function focusKey(el) {
+  if (!el || !el.closest || !el.closest("#view, #tabbar")) return null;
+  if (el.dataset.tab) return `[data-tab="${cssId(el.dataset.tab)}"]`;
+  if (!el.dataset.act) return null;
+  let k = `[data-act="${cssId(el.dataset.act)}"]`;
+  for (const a of ["date", "start", "d", "month"]) if (el.dataset[a]) k += `[data-${a}="${cssId(el.dataset[a])}"]`;
+  return k;
+}
+function render() {
+  S.today = E.localToday(); S.cur = E.currentNight();
+  renderTabs();
+  const v = $("#view");
+  if (!S.booted) { v.innerHTML = `<div class="loading" role="status"><span class="spin" aria-hidden="true"></span>Opening your nights</div>`; return; }
+  const k = focusKey(document.activeElement);
+  v.innerHTML = S.tab === "calendar" ? viewCalendar() : viewSleep();
+  if (k) { const n = $(`#view ${k}, #tabbar ${k}`); if (n) n.focus({ preventScroll: true }); }
+}
+let renderQueued = false;
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
+function renderTabs() {
+  const k = focusKey(document.activeElement), inBar = k && document.activeElement.closest("#tabbar");
+  const tabs = [["sleep", "Sleep", ICON.moon], ["calendar", "Calendar", ICON.cal]];
+  $("#tabbar").innerHTML = tabs.map(([key, l, i]) => `<button class="tab" data-act="tab" data-tab="${key}"${S.tab === key ? ' aria-current="page"' : ""}>${i}<span>${l}</span></button>`).join("");
+  if (inBar) { const n = $(`#tabbar ${k}`); if (n) n.focus({ preventScroll: true }); }
+}
+function setTab(t, force) {
+  if (S.tab === t && !force) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  S.tab = t;
+  try { localStorage.setItem("sleep:tab", t); history.replaceState(null, "", "#" + t); } catch (e) { /* ignore */ }
+  render(); window.scrollTo(0, 0);
+}
+// A new morning means a new "last night"
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.booted && E.currentNight() !== S.cur) scheduleRender(); });
+
+// ---------- Clicks on the main screens ----------
+const ACT = {};
+document.addEventListener("click", (e) => {
+  const el = e.target.closest && e.target.closest("[data-act]");
+  if (!el || el.closest(".sheet-wrap")) return;
+  const fn = ACT[el.dataset.act];
+  if (fn) { e.preventDefault(); fn(el, e); }
+});
+ACT.tab = (el) => setTab(el.dataset.tab);
+ACT.settings = () => openSettings();
+ACT.night = (el) => openNight(el.dataset.date, el.dataset.mode);
+ACT.week = (el) => openWeek(el.dataset.start);
+ACT.month = (el) => { S.calMonth = el.dataset.month; setTab("calendar", true); };
+ACT.cal = (el) => { S.calMonth = E.addMonths(S.calMonth || E.monthKey(S.cur), Number(el.dataset.d)); render(); };
+ACT["cal-now"] = () => { S.calMonth = null; render(); };
+// One tap: last night went to plan
+ACT.hit = (el) => {
+  const d = el.dataset.date, sc = S.st.sched;
+  if (!sc || E.nightOf(S.st, d)) return;
+  const prev = clone(S.st);
+  logNight(d, { hit: true, bed: sc.bed, wake: sc.wake, planBed: sc.bed, planWake: sc.wake, at: nowISO() }, prev);
+};
+ACT["save-sched"] = () => {
+  const bed = $("#su-bed").value, wake = $("#su-wake").value, err = $("#su-err");
+  const m = schedError(bed, wake);
+  if (m) { err.textContent = m; err.hidden = false; return; }
+  S.st.sched = { bed, wake };
+  commit("Schedule saved");
+};
+function schedError(bed, wake) {
+  if (!E.isTime(bed) || !E.isTime(wake)) return "Pick a bedtime and a wake-up time.";
+  if (bed === wake) return "Bedtime and wake-up can't be the same time.";
+  return "";
+}
+// The schedule's length updates as you pick the times
+document.addEventListener("input", (e) => {
+  const id = e.target && e.target.id;
+  if (id !== "su-bed" && id !== "su-wake") return;
+  const bed = $("#su-bed").value, wake = $("#su-wake").value, out = $("#su-len");
+  $("#su-err").hidden = true;
+  if (out) out.textContent = E.isTime(bed) && E.isTime(wake) && bed !== wake ? `${E.fmtDur(E.sleepMins(bed, wake))} a night` : "";
+});
+
+// ---------- Sleep ----------
+function viewSleep() {
+  if (!S.st.sched) return setupHero();
+  return hero(S.cur) + notLogged() + goalCards() + pastResults() + timeline();
+}
+function setupHero() {
+  return `<section class="hero setup"><h1 class="hero-title">Set your sleep schedule</h1><p class="hero-note">When you plan to fall asleep and wake up. Each morning you say whether you kept to it.</p>
+    <div class="grid2">${field("Bedtime", `<input type="time" id="su-bed" value="23:00">`)}${field("Wake up", `<input type="time" id="su-wake" value="07:00">`)}</div>
+    <p class="hero-note" id="su-len">8h a night</p><p class="form-err" id="su-err" role="alert" hidden></p>
+    <div class="hero-actions"><button class="btn dawn" data-act="save-sched">Save schedule</button></div></section>`;
+}
+// Last night: one tap if it went to plan, the times if it didn't
+function hero(d) {
+  const n = E.nightOf(S.st, d), sc = S.st.sched;
+  const top = `<p class="hero-date">${esc(E.fmtDay(d))}</p><h1 class="hero-title">Last night</h1>`;
+  if (!n) {
+    return `<section class="hero" aria-label="Last night">${top}<p class="hero-q">Did you sleep on schedule?</p><p class="hero-note">${E.fmtTime(sc.bed)} to ${E.fmtTime(sc.wake)}, ${E.fmtDur(E.sleepMins(sc.bed, sc.wake))}</p>
+      <div class="hero-actions"><button class="btn dawn" data-act="hit" data-date="${d}">${ICON.check}On schedule</button><button class="btn on-night" data-act="night" data-date="${d}" data-mode="miss">${ICON.x}Missed</button></div></section>`;
+  }
+  return `<section class="hero" aria-label="Last night">${top}
+    <div class="hero-result"><p class="hero-big">${E.fmtDur(E.nightMins(n))}<span> of sleep</span></p><span class="pill ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check + "On schedule" : ICON.x + "Missed"}</span></div>
+    ${nightBar(n)}${n.hit ? "" : `<p class="hero-note">${esc(offText(n))}</p>`}
+    <button class="link on-night" data-act="night" data-date="${d}">Change last night</button></section>`;
+}
+// One night on its own axis: the planned window behind, the sleep in front
+function nightBar(n) {
+  const pb = E.bedPos(n.planBed), pw = pb + E.sleepMins(n.planBed, n.planWake), b = E.bedPos(n.bed), w = b + E.nightMins(n);
+  const lo = Math.min(pb, b) - 30, hi = Math.max(pw, w) + 30, pct = (m) => (((m - lo) / (hi - lo)) * 100).toFixed(2);
+  return `<div class="nbar" aria-hidden="true"><div class="nb-track"><i class="nb-band" style="left:${pct(pb)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i><i class="nb-sleep" style="left:${pct(b)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></div>
+    <div class="nb-times"><span style="left:${pct(b)}%">${E.fmtTime(n.bed)}</span><span style="right:${(100 - pct(w)).toFixed(2)}%">${E.fmtTime(n.wake)}</span></div></div>`;
+}
+// Nights in the last two weeks you haven't logged
+function notLogged() {
+  const since = E.sinceDay(S.st), out = [];
+  for (let i = 1; i <= 13; i++) {
+    const d = E.addDays(S.cur, -i);
+    if (since && d < since) break;
+    if (!E.nightOf(S.st, d)) out.push(d);
+  }
+  if (!out.length) return "";
+  out.reverse();
+  const shown = out.slice(-5), more = out.length - shown.length;
+  return `<section class="todo"><h2 class="h3">Not logged yet</h2><div class="chips">${more ? `<button class="chip ghost" data-act="tab" data-tab="calendar">${more} more</button>` : ""}${shown.map((d) => `<button class="chip" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}">${shortDay(d)} ${Number(d.slice(8))}</button>`).join("")}</div></section>`;
+}
+function goalCards() {
+  const ws = E.weekStart(S.cur), mk = E.monthKey(S.cur);
+  const wl = ws === E.weekStart(S.today) ? "This week" : "Last week", ml = mk === E.monthKey(S.today) ? "This month" : E.MONTHS[Number(mk.slice(5)) - 1];
+  const we = E.addDays(ws, 6), wp = E.periodStatus(S.st, "week", ws, we, S.cur);
+  const strip = E.eachDay(ws, we).map((d) => `<i class="ws ${E.nightStatus(S.st, d, S.cur)}"></i>`).join("");
+  const mp = E.periodStatus(S.st, "month", E.monthStart(mk), E.monthEnd(mk), S.cur);
+  return `<section class="goals" aria-label="Nights on schedule">${goalCard(wl, wp, `<div class="wstrip" aria-hidden="true">${strip}</div>`, `data-act="week" data-start="${ws}"`)}${goalCard(ml, mp, mp.goal ? bar(mp.hits / mp.goal.n) : "", `data-act="month" data-month="${mk}"`)}</section>`;
+}
+function goalCard(label, p, viz, attrs) {
+  const big = p.goal ? `${p.hits}<span>${p.hits <= p.goal.n ? " of" : ", goal"} ${p.goal.n}</span>` : `${p.hits}`;
+  const status = p.status === "hit" ? `<span class="good-t">${ICON.check}Goal hit</span>` : p.status === "miss" ? `<span class="bad-t">${ICON.x}${p.over ? "Missed" : "Out of reach"}</span>`
+    : p.status === "open" ? `<span>${p.need} more to go</span>` : `<span class="link">Set a goal</span>`;
+  return `<button class="gcard ${p.status}" ${p.status === "none" ? 'data-act="settings"' : attrs}><span class="g-label">${label}</span><span class="g-big">${big}</span><span class="g-of">nights on schedule${p.goal && p.goal.from ? `<small>Counted from ${E.fmtMD(p.goal.from)}</small>` : ""}</span>${viz}<span class="g-avg">${p.avg !== null ? `Avg ${E.fmtDur(p.avg)} a night` : "No nights logged"}</span><span class="g-status">${status}</span></button>`;
+}
+// "4 of 5", or "6, goal 5" once you've beaten it
+const ofGoal = (hits, n) => (hits <= n ? `${hits} of ${n}` : `${hits}, goal ${n}`);
+function bar(frac) { const p = Math.max(0, Math.min(1, frac || 0)) * 100; return `<span class="mbar" aria-hidden="true"><i style="width:${p.toFixed(1)}%"></i></span>`; }
+// How last week and last month went, once they're over
+function pastResults() {
+  const out = [], lws = E.addDays(E.weekStart(S.cur), -7), lwe = E.addDays(lws, 6);
+  const lw = E.periodStatus(S.st, "week", lws, lwe, S.cur);
+  if (lw.status === "hit" || lw.status === "miss") out.push(pastChip("Last week", lw, `data-act="week" data-start="${lws}"`));
+  const lmk = E.addMonths(E.monthKey(S.cur), -1), lm = E.periodStatus(S.st, "month", E.monthStart(lmk), E.monthEnd(lmk), S.cur);
+  if (lm.status === "hit" || lm.status === "miss") out.push(pastChip(E.MONTHS[Number(lmk.slice(5)) - 1], lm, `data-act="month" data-month="${lmk}"`));
+  return out.length ? `<div class="past">${out.join("")}</div>` : "";
+}
+function pastChip(label, p, attrs) {
+  return `<button class="past-chip ${p.status}" ${attrs}>${p.status === "hit" ? ICON.check : ICON.x}<span><strong>${esc(label)}</strong> ${p.hits <= p.goal.n ? `${p.hits} of ${p.goal.n} nights` : `${p.hits} nights, goal ${p.goal.n}`}<span class="sr">, ${p.status === "hit" ? "goal hit" : "goal missed"}</span></span></button>`;
+}
+// The last 7 nights on one clock: each night's sleep against its planned window
+function timeline() {
+  const st = S.st, days = E.eachDay(E.addDays(S.cur, -6), S.cur), sc = st.sched, since = E.sinceDay(st);
+  const plan = (n) => (n ? [n.planBed, n.planWake] : [sc.bed, sc.wake]);
+  let lo = E.bedPos(sc.bed), hi = lo + E.sleepMins(sc.bed, sc.wake);
+  for (const d of days) {
+    const n = E.nightOf(st, d);
+    if (!n) continue;
+    const b = E.bedPos(n.bed), pb = E.bedPos(n.planBed);
+    lo = Math.min(lo, b, pb); hi = Math.max(hi, b + E.nightMins(n), pb + E.sleepMins(n.planBed, n.planWake));
+  }
+  lo = Math.floor((lo - 30) / 60) * 60; hi = Math.ceil((hi + 30) / 60) * 60;
+  const span = hi - lo, pct = (m) => ((m - lo) / span) * 100, step = span <= 720 ? 120 : 180;
+  const ticks = [];
+  for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) ticks.push(m);
+  const grid = ticks.map((m) => `<i class="tl-tick" style="left:${pct(m).toFixed(2)}%"></i>`).join("");
+  const rows = days.map((d) => {
+    const n = E.nightOf(st, d), [pbT, pwT] = plan(n), pb = E.bedPos(pbT), pw = pb + E.sleepMins(pbT, pwT);
+    const band = `<i class="tl-band" style="left:${pct(pb).toFixed(2)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i>`;
+    if (!n) {
+      const before = !since || d < since;
+      return `<li><button class="tl-row ${before ? "before" : "unlogged"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${before ? "before you started" : "not logged"}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}${before ? "" : `<span class="tl-none">Not logged</span>`}</span><span class="tl-dur">–</span></button></li>`;
+    }
+    const b = E.bedPos(n.bed), w = b + E.nightMins(n);
+    return `<li><button class="tl-row ${n.hit ? "hit" : "miss"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${n.hit ? "on schedule" : "missed"}, ${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}, ${E.fmtDur(w - b)}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}<i class="tl-sleep" style="left:${pct(b).toFixed(2)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></span><span class="tl-dur">${E.fmtDurShort(w - b)}${n.hit ? "" : `<span class="tl-miss" aria-hidden="true">${ICON.x}</span>`}</span></button></li>`;
+  }).join("");
+  const axis = ticks.map((m) => `<span style="left:${pct(m).toFixed(2)}%">${hourLabel(m)}</span>`).join("");
+  const s7 = E.stats(st, days[0], days[6]);
+  return `<section class="tl" aria-label="The last 7 nights"><div class="tl-head"><h2 class="h2">Last 7 nights</h2><span class="muted small">${s7.avg !== null ? `Avg ${E.fmtDur(s7.avg)}` : ""}</span></div>
+    <div class="tl-axis" aria-hidden="true"><span class="tl-day"></span><span class="tl-labels">${axis}</span><span class="tl-dur"></span></div><ol class="tl-rows">${rows}</ol>
+    <p class="legend"><span><i class="sw band"></i>Your schedule</span><span><i class="sw sleep"></i>Your sleep</span></p></section>`;
+}
+
+// ---------- Calendar ----------
+const DOW2 = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+function viewCalendar() {
+  const st = S.st, mk = S.calMonth || E.monthKey(S.cur), ms = E.monthStart(mk), me = E.monthEnd(mk);
+  const mp = E.periodStatus(st, "month", ms, me, S.cur);
+  let grid = DOW2.map((x) => `<span class="dow" aria-hidden="true">${x}</span>`).join("") + `<span class="dow" aria-hidden="true">Week</span>`;
+  for (const ws of E.monthWeeks(mk)) {
+    const we = E.addDays(ws, 6);
+    for (const d of E.eachDay(ws, we)) grid += dayCell(d, ms, me);
+    const p = E.periodStatus(st, "week", ws, we, S.cur), since = E.sinceDay(st), future = ws > S.cur || (!p.logged && (!since || we < since));
+    const res = p.status === "hit" ? ", goal hit" : p.status === "miss" ? ", goal missed" : "";
+    grid += `<button class="wk ${p.status}" data-act="week" data-start="${ws}"${future ? " disabled" : ""} aria-label="Week of ${esc(E.fmtRange(ws, we))}: ${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits} nights on schedule${p.avg !== null ? `, average ${esc(E.fmtDur(p.avg))}` : ""}${res}"><span class="wv">${future || (!p.logged && p.status === "none") ? "" : p.goal ? `${p.hits}/${p.goal.n}` : p.hits}</span><span class="wp">${p.avg !== null ? E.fmtDurShort(p.avg) : ""}</span></button>`;
+  }
+  const nav = `<div class="cal-nav"><button class="icon-btn" data-act="cal" data-d="-1" aria-label="Previous month">${ICON.left}</button><h1 class="cal-title">${esc(E.fmtMonth(mk))}</h1><button class="icon-btn" data-act="cal" data-d="1" aria-label="Next month">${ICON.right}</button><span class="spacer"></span>${mk === E.monthKey(S.cur) ? "" : `<button class="btn ghost sm" data-act="cal-now">This month</button>`}</div>`;
+  return `${nav}${periodCard(mp, "month", 'data-act="settings"')}<section class="calcard"><div class="cal">${grid}</div>
+    <p class="legend"><span><i class="sw hit"></i>On schedule</span><span><i class="sw miss"></i>Missed</span><span><i class="sw unlogged"></i>Not logged</span></p>
+    <p class="legend sub">The week column is nights on schedule against your weekly goal, and the average sleep.</p></section>`;
+}
+function dayCell(d, ms, me) {
+  const s = E.nightStatus(S.st, d, S.cur), n = E.nightOf(S.st, d);
+  const val = n ? E.fmtDurShort(E.nightMins(n)) : s === "unlogged" ? "–" : "";
+  const cls = ["day", s, d < ms || d > me ? "out" : "", d === S.cur ? "last" : ""].filter(Boolean).join(" ");
+  const what = n ? `${n.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "not logged" : s === "future" ? "coming up" : "before you started";
+  return `<button class="${cls}" data-act="night" data-date="${d}"${s === "future" ? " disabled" : ""} aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}: ${what}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${val}</span></button>`;
+}
+// A week or month: nights on schedule against the goal, green once it's hit and red once it can't be
+function periodCard(p, kind, goalAttr) {
+  const status = p.status === "hit" ? `<span class="pill hit">${ICON.check}Goal hit</span>` : p.status === "miss" ? `<span class="pill miss">${ICON.x}${p.over ? `Missed by ${plural(p.need, "night")}` : "Out of reach"}</span>`
+    : p.status === "open" ? `<span class="pill">${p.need} more to go</span>` : `<button class="link" ${goalAttr}>Set a ${kind}ly goal</button>`;
+  const foot = p.logged ? `Avg ${E.fmtDur(p.avg)} a night, ${E.fmtDur(p.mins)} in all. ${p.logged} of ${plural(p.happened, "night")} logged.` : p.happened ? `No nights logged yet, ${plural(p.happened, "night")} so far.` : "Nothing to log yet.";
+  return `<div class="pcard ${p.status}"><div class="pc-top"><p class="pc-big"><strong>${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits}</strong><span>nights on schedule${p.goal && p.goal.from ? `, from ${E.fmtMD(p.goal.from)}` : ""}</span></p>${status}</div>${p.goal ? bar(p.hits / p.goal.n) : ""}<p class="pc-foot">${foot}</p></div>`;
+}
+function openWeek(ws) {
+  const we = E.addDays(ws, 6);
+  const sh = openSheet({ title: `Week of ${E.fmtRange(ws, we)}` });
+  const draw = () => {
+    const p = E.periodStatus(S.st, "week", ws, we, S.cur);
+    const rows = E.eachDay(ws, we).map((d) => {
+      const n = E.nightOf(S.st, d), s = E.nightStatus(S.st, d, S.cur);
+      const side = n ? `${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "Not logged" : s === "future" ? "" : "–";
+      const icon = n ? `<span class="st-ic ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check : ICON.x}</span>` : `<span class="st-ic"></span>`;
+      return `<li><button class="srow" data-x="night" data-date="${d}"${s === "future" ? " disabled" : ""}>${icon}<span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${n ? `${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}` : esc(E.fmtMD(d))}</span></span><span class="sr-side">${side}</span></button></li>`;
+    }).join("");
+    sh.body.innerHTML = periodCard(p, "week", 'data-x="goal"') + `<ul class="srows">${rows}</ul>`;
+  };
+  sh.refresh = draw; draw();
+  sh.body.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el) return;
+    if (el.dataset.x === "night") openNight(el.dataset.date);
+    else if (el.dataset.x === "goal") openSettings();
+  });
+}
+
+// ---------- One night ----------
+function openNight(d, mode) {
+  if (!E.isDate(d) || d > S.cur) return;
+  const n0 = E.nightOf(S.st, d), plan = n0 ? { bed: n0.planBed, wake: n0.planWake } : S.st.sched;
+  if (!plan) { toast("Set your sleep schedule first."); openSettings(); return; }
+  const sh = openSheet({ title: nightName(d) });
+  let hit = mode === "miss" ? false : n0 ? n0.hit : null;
+  let bed = n0 && !n0.hit ? n0.bed : plan.bed, wake = n0 && !n0.hit ? n0.wake : plan.wake;
+  const B = sh.body;
+  const live = () => {
+    const el = $("#nt-live", B);
+    if (!el) return;
+    if (!E.isTime(bed) || !E.isTime(wake) || bed === wake) { el.textContent = ""; return; }
+    const n = { bed, wake, planBed: plan.bed, planWake: plan.wake };
+    el.textContent = `${E.fmtDur(E.nightMins(n))} of sleep. ${offText(n)}`;
+  };
+  const draw = () => {
+    B.innerHTML = `<p class="nt-date">${esc(withYear(d))}${d === S.cur ? ", last night" : ""}</p>
+      <p class="nt-q">Did you sleep on schedule?</p>
+      <div class="seg" role="radiogroup" aria-label="Did you sleep on schedule?"><button role="radio" aria-checked="${hit === true}" data-x="hit">${ICON.check}On schedule</button><button role="radio" aria-checked="${hit === false}" data-x="miss">${ICON.x}Missed</button></div>
+      ${hit === null ? `<p class="nt-plan">Your schedule: ${E.fmtTime(plan.bed)} to ${E.fmtTime(plan.wake)}</p>` : hit ? `<p class="nt-plan">${E.fmtTime(plan.bed)} to ${E.fmtTime(plan.wake)}, ${E.fmtDur(E.sleepMins(plan.bed, plan.wake))} of sleep</p>`
+        : `<div class="grid2">${field("Went to sleep", `<input type="time" id="nt-bed" value="${esc(bed)}">`)}${field("Woke up", `<input type="time" id="nt-wake" value="${esc(wake)}">`)}</div><p class="nt-live" id="nt-live" aria-live="polite"></p>`}
+      <p class="form-err" id="nt-err" role="alert" hidden></p>`;
+    live();
+  };
+  draw();
+  sh.setFoot(n0 ? `<button class="btn ghost danger-t" data-x="delete">${ICON.trash}Remove</button><button class="btn night" data-x="save">Save</button>` : `<button class="btn night block" data-x="save">Save</button>`);
+  B.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el || (el.dataset.x !== "hit" && el.dataset.x !== "miss")) return;
+    hit = el.dataset.x === "hit"; draw();
+    const f = hit ? $("[data-x=hit]", B) : $("#nt-bed", B);
+    if (f) f.focus();
+  });
+  B.addEventListener("input", (e) => {
+    if (e.target.id === "nt-bed") bed = e.target.value;
+    if (e.target.id === "nt-wake") wake = e.target.value;
+    $("#nt-err", B).hidden = true; live();
+  });
+  const err = (m) => { const e = $("#nt-err", B); e.textContent = m; e.hidden = false; };
+  sh.foot.onclick = (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el) return;
+    const prev = clone(S.st);
+    if (el.dataset.x === "delete") { delete S.st.nights[d]; sh.close(true); commit(`Removed ${nightName(d)}`, prev); return; }
+    if (hit === null) return err("Pick On schedule or Missed.");
+    if (hit) { sh.close(true); logNight(d, { hit: true, bed: plan.bed, wake: plan.wake, planBed: plan.bed, planWake: plan.wake, at: nowISO() }, prev); return; }
+    if (!E.isTime(bed) || !E.isTime(wake)) return err("Pick when you went to sleep and woke up.");
+    if (bed === wake) return err("Those are the same time. Check them.");
+    if (E.sleepMins(bed, wake) > 20 * 60) return err("That's over 20 hours. Check the times.");
+    sh.close(true);
+    logNight(d, { hit: false, bed, wake, planBed: plan.bed, planWake: plan.wake, at: nowISO() }, prev);
+  };
+}
+
+// ---------- Settings ----------
+function lastLine() { const m = meta(); const n = Object.keys(S.st.nights).length; return `${m.lastBackup ? `Last backup ${stamp(m.lastBackup)}.` : "No backup yet."} ${plural(n, "night")} saved.`; }
+async function openSettings() {
+  const sh = openSheet({ title: "Settings" });
+  const persisted = await DB.persisted();
+  const g = E.goalAt(S.st.goalLog, S.today), sc = S.st.sched || { bed: "23:00", wake: "07:00" };
+  const storage = DB.mode() === "memory" ? "This browser isn't saving anything (Private Browsing?). Open the app normally to keep your nights."
+    : persisted ? "Saved on this phone." : "Saved on this phone. Download a backup now and then, in case the browser clears its storage.";
+  sh.body.innerHTML = `<h3 class="h3 first">Sleep schedule</h3>
+    <div class="grid2">${field("Bedtime", `<input type="time" id="st-bed" value="${esc(sc.bed)}">`)}${field("Wake up", `<input type="time" id="st-wake" value="${esc(sc.wake)}">`)}</div>
+    <p class="muted small" id="st-len">${E.fmtDur(E.sleepMins(sc.bed, sc.wake))} a night. Changing it doesn't change nights you've already logged.</p>
+    <h3 class="h3">Goals</h3>
+    <div class="grid2">${field("Each week", `<span class="unit-in"><input id="st-week" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.weekN || ""}" placeholder="None"><span>of 7</span></span>`)}${field("Each month", `<span class="unit-in"><input id="st-month" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.monthN || ""}" placeholder="None"><span>nights</span></span>`)}</div>
+    <p class="muted small">Nights on schedule. Leave a box empty for no goal. A change counts from this week and month on.</p>
+    <p class="form-err" id="st-err" role="alert" hidden></p>
+    <h3 class="h3">Your data</h3>
+    <p class="small">${esc(storage)}</p>
+    <button class="btn ghost block" id="st-backup">${ICON.download}Download a backup</button>
+    <label class="btn ghost block file">${ICON.upload}Restore from a backup<input type="file" id="st-restore" accept="application/json,.json"></label>
+    <div id="st-box" aria-live="polite"></div>
+    <p class="muted small" id="st-last">${esc(lastLine())}</p>`;
+  const B = sh.body, errEl = $("#st-err", B);
+  const fail = (m) => { errEl.textContent = m; errEl.hidden = false; };
+  const setSched = () => {
+    const bed = $("#st-bed", B).value, wake = $("#st-wake", B).value, m = schedError(bed, wake);
+    if (m) return fail(m);
+    errEl.hidden = true;
+    $("#st-len", B).textContent = `${E.fmtDur(E.sleepMins(bed, wake))} a night. Changing it doesn't change nights you've already logged.`;
+    if (S.st.sched && S.st.sched.bed === bed && S.st.sched.wake === wake) return;
+    S.st.sched = { bed, wake };
+    commit();
+  };
+  $("#st-bed", B).onchange = setSched;
+  $("#st-wake", B).onchange = setSched;
+  const setGoals = () => {
+    const w = intIn($("#st-week", B).value), m = intIn($("#st-month", B).value);
+    if (Number.isNaN(w) || (w !== null && (w < 1 || w > 7))) return fail("A weekly goal is 1 to 7 nights.");
+    if (Number.isNaN(m) || (m !== null && (m < 1 || m > 31))) return fail("A monthly goal is 1 to 31 nights.");
+    errEl.hidden = true;
+    const now = E.goalAt(S.st.goalLog, S.today);
+    if ((now.weekN || null) === (w || null) && (now.monthN || null) === (m || null)) return;
+    S.st.goalLog = E.setGoal(S.st.goalLog, S.today, w, m);
+    commit();
+  };
+  $("#st-week", B).onchange = setGoals;
+  $("#st-month", B).onchange = setGoals;
+  $("#st-backup", B).onclick = async () => {
+    const data = { app: "sleep-tracker", version: 1, exported_at: nowISO(), state: S.st };
+    const r = await DB.saveFile(`sleep-tracker-backup-${S.today}.json`, JSON.stringify(data, null, 1), "application/json");
+    if (r === "cancelled") return;
+    setMeta({ lastBackup: nowISO() });
+    $("#st-last", B).textContent = lastLine();
+    toast("Backup saved");
+  };
+  const box = $("#st-box", B);
+  $("#st-restore", B).onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    let d = null;
+    try { d = JSON.parse(await f.text()); } catch (err) { d = null; }
+    if (!d || d.app !== "sleep-tracker" || !d.state || typeof d.state !== "object") { box.innerHTML = `<p class="form-err">That file isn't a Sleep Tracker backup.</p>`; return; }
+    const ns = E.normState(d.state, S.cur), dates = Object.keys(ns.nights).sort();
+    box.innerHTML = `<div class="restore"><p>This backup has ${plural(dates.length, "night")}${dates.length ? ` from ${esc(withYear(dates[0]))} to ${esc(withYear(dates[dates.length - 1]))}` : ""}${ns.sched ? `, and a schedule of ${esc(E.fmtTime(ns.sched.bed))} to ${esc(E.fmtTime(ns.sched.wake))}` : ""}. Restoring replaces everything on this phone with it.</p><div class="row-btns"><button class="btn ghost sm" data-x="no">Cancel</button><button class="btn night sm" data-x="yes">Restore</button></div></div>`;
+    $("[data-x=no]", box).onclick = () => { box.innerHTML = ""; };
+    $("[data-x=yes]", box).onclick = async () => {
+      S.st = ns;
+      try { await DB.save(S.st); } catch (err) { saveErr(err); return; }
+      sh.close(true); render();
+      toast("Restored your backup");
+    };
+  };
+}
+
+// ---------- Sheets ----------
+const sheets = [];
+function openSheet(o) {
+  const wrap = document.createElement("div");
+  wrap.className = "sheet-wrap";
+  wrap.innerHTML = `<div class="sheet-backdrop" data-close></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}"><header class="sheet-head"><h2>${esc(o.title)}</h2><button class="icon-btn" data-close aria-label="Close">${ICON.x}</button></header><div class="sheet-body"></div><footer class="sheet-foot" hidden></footer></section>`;
+  document.body.appendChild(wrap);
+  document.documentElement.classList.add("sheet-open");
+  const prevFocus = document.activeElement;
+  const api = {
+    wrap, body: $(".sheet-body", wrap), foot: $(".sheet-foot", wrap), refresh: null,
+    close(skipHook) {
+      if (!document.contains(wrap)) return;
+      wrap.remove();
+      const i = sheets.indexOf(api); if (i >= 0) sheets.splice(i, 1);
+      if (!sheets.length) { document.documentElement.classList.remove("sheet-open"); if (S.dirty) { S.dirty = false; render(); } }
+      if (prevFocus && prevFocus.focus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
+      if (!skipHook && o.onClose) o.onClose();
+    },
+    setTitle(t) { $(".sheet-head h2", wrap).textContent = t; $(".sheet", wrap).setAttribute("aria-label", t); },
+    setFoot(html) { api.foot.hidden = !html; api.foot.innerHTML = html || ""; }
+  };
+  $$("[data-close]", wrap).forEach((b) => { b.onclick = () => api.close(); });
+  sheets.push(api);
+  setTimeout(() => { const f = $(".sheet-head .icon-btn", wrap); if (f) f.focus({ preventScroll: true }); }, 0);
+  return api;
+}
+function refreshSheets() { for (const s of sheets.slice()) if (s.refresh) s.refresh(); }
+function field(label, inner, hint) { return `<label class="field"><span class="field-l">${esc(label)}</span>${inner}${hint ? `<span class="field-h">${esc(hint)}</span>` : ""}</label>`; }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheets.length) { e.preventDefault(); sheets[sheets.length - 1].close(); } });
+
+// ---------- Toast ----------
+let toastTimer = null;
+function toast(msg, action) {
+  const t = $("#toast");
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ""}`;
+  t.hidden = false;
+  if (action) $("button", t).onclick = () => { t.hidden = true; action.run(); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, action ? 8000 : 3500);
+}
+
+// ---------- Start ----------
+async function boot() {
+  render();
+  await DB.init();
+  let raw = null;
+  try { raw = await DB.load(); } catch (e) { raw = null; }
+  S.st = E.normState(raw, S.cur);
+  if (!raw) await DB.save(S.st).catch(() => {});
+  S.booted = true;
+  render();
+  DB.onChange(async () => {
+    let r = null;
+    try { r = await DB.load(); } catch (e) { return; }
+    if (!r) return;
+    S.st = E.normState(r, S.cur);
+    if (sheets.length) S.dirty = true; else render();
+  });
+  if (DB.mode() === "memory") setTimeout(() => toast("This browser won't keep your nights (Private Browsing?). Open the app normally to save them."), 800);
+}
+window.addEventListener("pageshow", (e) => { if (e.persisted && S.booted) render(); });
+boot();
+
+})();
+
+</script>
+<script>
+if ("serviceWorker" in navigator) window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+</script>
+</body>
+</html>
