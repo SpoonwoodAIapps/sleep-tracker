@@ -120,6 +120,23 @@ button:disabled { cursor: default; }
 .nb-times { position: relative; height: 18px; color: var(--on-night-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .nb-times span { position: absolute; top: 0; white-space: nowrap; }
 
+/* ---------- Pauses ---------- */
+.hero-title .i { width: 26px; height: 26px; stroke-width: 2.4; margin-right: 6px; vertical-align: -2px; }
+.pause-next { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left; font-size: 14.5px; color: var(--ink-2); margin-top: -4px; }
+.pause-next .i { color: var(--dusk); }
+.pause-next strong { color: var(--ink); margin-right: 4px; }
+.hatch, .ws.paused, .day.paused, .wk.paused, .sw.paused { background: repeating-linear-gradient(135deg, var(--line-2) 0 2px, transparent 2px 6px); }
+.ws.paused { opacity: 0.9; }
+.wk.paused { color: var(--muted); }
+.wk.paused .wv .i { width: 16px; height: 16px; stroke-width: 2.4; }
+.day.paused .dn { color: var(--muted); }
+.gcard.paused .g-big { color: var(--muted); }
+.gcard.paused .g-status .i, .pcard.paused .pill .i { width: 15px; height: 15px; }
+.pcard.paused .pc-big strong { color: var(--muted); }
+.tl-row.paused .tl-none { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; background: repeating-linear-gradient(135deg, var(--sunk) 0 3px, transparent 3px 7px); }
+.tl-row.paused .tl-none .i { width: 14px; height: 14px; stroke-width: 2.4; }
+.st-ic.paused { background: var(--sunk); color: var(--muted); }
+
 /* ---------- Nights not logged ---------- */
 .todo { display: grid; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -460,14 +477,18 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
 
   // ---------- Nights, weeks and months ----------
   const nightOf = (state, d) => state.nights[d] || null;
+  // Planned pauses (travel, a busy week): those nights aren't asked about and are left out of goals, averages and totals
+  const pauseOf = (state, d) => (state.pauses || []).find((p) => d >= p.from && d <= p.to) || null;
+  function pausedIn(state, a, b) { let n = 0; if (a <= b) for (const d of eachDay(a, b)) if (pauseOf(state, d)) n++; return n; }
   // The first night that counts: the night you started, or an earlier night you logged
   function sinceDay(state) {
     let s = state.since || null;
     for (const d of Object.keys(state.nights)) if (!s || d < s) s = d;
     return s;
   }
-  // hit (on schedule), miss, unlogged (it happened and isn't logged), future, or before (you started)
+  // hit (on schedule), miss, paused, unlogged (it happened and isn't logged), future, or before (you started)
   function nightStatus(state, d, cur) {
+    if (pauseOf(state, d)) return "paused";
     const n = nightOf(state, d);
     if (n) return n.hit ? "hit" : "miss";
     if (d > cur) return "future";
@@ -477,7 +498,7 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
   function stats(state, a, b) {
     let logged = 0, hits = 0, mins = 0;
     for (const d of Object.keys(state.nights)) {
-      if (d < a || d > b) continue;
+      if (d < a || d > b || pauseOf(state, d)) continue;
       const n = state.nights[d];
       logged++; if (n.hit) hits++; mins += nightMins(n);
     }
@@ -494,37 +515,37 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
     return (log || []).filter((x) => x.date !== date).concat([{ date, weekN: weekN || null, monthN: monthN || null }]).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
   // The goal for one week or month: the one in place when it ends, cut down for nights before you started
+  // and for paused nights. A period that's paused all the way through has no goal to meet (n is 0).
   function periodGoal(state, kind, a, b) {
     const full = goalAt(state.goalLog, b)[kind === "week" ? "weekN" : "monthN"];
     if (!(full > 0)) return null;
     const since = sinceDay(state);
     if (since && since > b) return null;
     const nights = diffDays(a, b) + 1, from = since && since > a ? since : null;
-    const counted = from ? diffDays(from, b) + 1 : nights;
-    const n = Math.min(counted, from ? Math.max(1, Math.round((full * counted) / nights)) : Math.min(full, nights));
-    return { n, full, from, counted };
+    const paused = pausedIn(state, from || a, b), counted = diffDays(from || a, b) + 1 - paused;
+    if (counted <= 0) return { n: 0, full, from, counted: 0, paused };
+    const cut = !!from || paused > 0;
+    const n = Math.min(counted, cut ? Math.max(1, Math.round((full * counted) / nights)) : Math.min(full, nights));
+    return { n, full, from, counted, paused };
   }
   // hit (green) as soon as the goal is reached, miss (red) once it can't be, else open.
   // Nights you haven't logged can still count until the week or month is over; after that they count as off schedule.
   function periodStatus(state, kind, a, b, cur) {
     const goal = periodGoal(state, kind, a, b), st = stats(state, a, b);
-    let left = 0;
-    if (cur <= b) {
-      const since = sinceDay(state), from = since && since > a ? since : a;
-      for (const d of eachDay(from, b)) if (!nightOf(state, d)) left++;
-    }
-    const status = !goal ? "none" : st.hits >= goal.n ? "hit" : st.hits + left < goal.n ? "miss" : "open";
-    // Nights that have happened since you started, so "12 of 28 logged" can be shown
     const since = sinceDay(state), from = since && since > a ? since : a, to = cur < b ? cur : b;
-    const happened = since && from <= to ? diffDays(from, to) + 1 : 0;
-    return { status, goal, left, need: goal ? Math.max(0, goal.n - st.hits) : 0, over: cur > b, happened, ...st };
+    let left = 0;
+    if (cur <= b) for (const d of eachDay(from, b)) if (!nightOf(state, d) && !pauseOf(state, d)) left++;
+    const status = !goal ? "none" : goal.n === 0 ? "paused" : st.hits >= goal.n ? "hit" : st.hits + left < goal.n ? "miss" : "open";
+    // Nights that have happened since you started, not counting paused ones, so "12 of 28 logged" can be shown
+    const happened = since && from <= to ? diffDays(from, to) + 1 - pausedIn(state, from, to) : 0;
+    return { status, goal, left, need: goal ? Math.max(0, goal.n - st.hits) : 0, over: cur > b, happened, paused: pausedIn(state, from, b), ...st };
   }
 
   // ---------- Saved data ----------
   const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
   const num = (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; return Number.isFinite(n) ? n : null; };
   const posInt = (v) => { const n = num(v); return n !== null && n >= 0 ? Math.round(n) : null; };
-  function blankState(since) { return { v: 1, since: since || null, sched: null, goalLog: [], nights: {} }; }
+  function blankState(since) { return { v: 1, since: since || null, sched: null, goalLog: [], nights: {}, pauses: [] }; }
   // Tidy anything loaded (from this phone or a backup) so the app can trust it
   function normState(raw, cur) {
     const s = blankState(cur);
@@ -539,6 +560,13 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
       byDate.set(g.date, { date: g.date, weekN: w >= 1 && w <= 7 ? w : null, monthN: m >= 1 && m <= 31 ? m : null });
     }
     s.goalLog = Array.from(byDate.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const ids = new Set();
+    for (const x of Array.isArray(raw.pauses) ? raw.pauses : []) {
+      if (!x || typeof x.id !== "string" || ids.has(x.id) || !isDate(x.from) || !isDate(x.to)) continue;
+      ids.add(x.id);
+      s.pauses.push({ id: x.id, from: x.from <= x.to ? x.from : x.to, to: x.from <= x.to ? x.to : x.from, note: str(x.note, 40).trim() });
+    }
+    s.pauses.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     const nights = raw.nights && typeof raw.nights === "object" ? raw.nights : {};
     for (const d of Object.keys(nights)) {
       const n = nights[d];
@@ -553,7 +581,7 @@ html.sheet-open .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
     localToday, addDays, diffDays, dayIndex, weekStart, monthKey, monthStart, monthEnd, addMonths, eachDay, monthWeeks, isDate,
     fmtMD, fmtDay, weekday, fmtMonth, fmtRange, currentNight, MONTHS,
     isTime, toMin, fmtTime, sleepMins, bedPos, fmtDur, fmtDurShort, nightMins, offBy,
-    nightOf, sinceDay, nightStatus, stats, goalAt, setGoal, periodGoal, periodStatus, blankState, normState
+    nightOf, pauseOf, pausedIn, sinceDay, nightStatus, stats, goalAt, setGoal, periodGoal, periodStatus, blankState, normState
   };
 });
 
@@ -577,6 +605,10 @@ function stamp(iso) { try { return new Date(iso).toLocaleString(undefined, { mon
 function withYear(d) { return d.slice(0, 4) === S.today.slice(0, 4) ? E.fmtMD(d) : `${E.fmtMD(d)}, ${d.slice(0, 4)}`; }
 function intIn(v) { const s = String(v === null || v === undefined ? "" : v).trim(); if (!s) return null; return /^\d+$/.test(s) ? Number(s) : NaN; }
 const nightName = (d) => `${E.weekday(d)} night`;
+const uid = (pfx) => `${pfx}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+// "Nov 26 to Nov 30" (with the year when it isn't this year)
+const pauseRange = (pz) => (pz.from === pz.to ? withYear(pz.from) : `${withYear(pz.from)} to ${withYear(pz.to)}`);
+const pauseName = (pz) => pz.note || "Pause";
 const shortDay = (d) => E.weekday(d).slice(0, 3);
 // "Went to sleep 1h 40m late, woke up 30m late."
 function offText(n) {
@@ -592,6 +624,8 @@ const ICON = {
   check: ic('<path d="M5 12.5l4.5 4.5L19 7"/>'),
   left: ic('<path d="M15 6l-6 6 6 6"/>'),
   right: ic('<path d="M9 6l6 6-6 6"/>'),
+  pause: ic('<path d="M9 6v12M15 6v12"/>'),
+  plus: ic('<path d="M12 5v14M5 12h14"/>'),
   moon: ic('<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z"/>'),
   cal: ic('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
   sliders: ic('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
@@ -667,6 +701,15 @@ document.addEventListener("click", (e) => {
 ACT.tab = (el) => setTab(el.dataset.tab);
 ACT.settings = () => openSettings();
 ACT.night = (el) => openNight(el.dataset.date, el.dataset.mode);
+ACT.pause = (el) => openPause(el.dataset.id || null);
+// End a pause that runs on past last night: from tonight, nights count again
+ACT["end-pause"] = (el) => {
+  const pz = S.st.pauses.find((x) => x.id === el.dataset.id);
+  if (!pz || pz.to <= S.cur) return;
+  const prev = clone(S.st);
+  pz.to = S.cur;
+  commit("Pause ended. Tonight counts again.", prev);
+};
 ACT.week = (el) => openWeek(el.dataset.start);
 ACT.month = (el) => { S.calMonth = el.dataset.month; setTab("calendar", true); };
 ACT.cal = (el) => { S.calMonth = E.addMonths(S.calMonth || E.monthKey(S.cur), Number(el.dataset.d)); render(); };
@@ -702,7 +745,7 @@ document.addEventListener("input", (e) => {
 // ---------- Sleep ----------
 function viewSleep() {
   if (!S.st.sched) return setupHero();
-  return hero(S.cur) + notLogged() + goalCards() + pastResults() + timeline();
+  return hero(S.cur) + nextPause() + notLogged() + goalCards() + pastResults() + timeline();
 }
 function setupHero() {
   return `<section class="hero setup"><h1 class="hero-title">Set your sleep schedule</h1><p class="hero-note">When you plan to fall asleep and wake up. Each morning you say whether you kept to it.</p>
@@ -712,7 +755,12 @@ function setupHero() {
 }
 // Last night: one tap if it went to plan, the times if it didn't
 function hero(d) {
-  const n = E.nightOf(S.st, d), sc = S.st.sched;
+  const n = E.nightOf(S.st, d), sc = S.st.sched, pz = E.pauseOf(S.st, d);
+  if (pz) {
+    return `<section class="hero paused" aria-label="Last night"><p class="hero-date">${esc(E.fmtDay(d))}</p><h1 class="hero-title">${ICON.pause}Paused</h1>
+      <p class="hero-q">${esc(pauseName(pz))}, ${esc(pauseRange(pz))}</p><p class="hero-note">Nothing's asked or counted while you're paused, so your goals aren't affected.</p>
+      <div class="hero-actions">${pz.to > d ? `<button class="btn dawn" data-act="end-pause" data-id="${esc(pz.id)}">End it now</button>` : ""}<button class="btn on-night" data-act="pause" data-id="${esc(pz.id)}">Change pause</button></div></section>`;
+  }
   const top = `<p class="hero-date">${esc(E.fmtDay(d))}</p><h1 class="hero-title">Last night</h1>`;
   if (!n) {
     return `<section class="hero" aria-label="Last night">${top}<p class="hero-q">Did you sleep on schedule?</p><p class="hero-note">${E.fmtTime(sc.bed)} to ${E.fmtTime(sc.wake)}, ${E.fmtDur(E.sleepMins(sc.bed, sc.wake))}</p>
@@ -730,13 +778,18 @@ function nightBar(n) {
   return `<div class="nbar" aria-hidden="true"><div class="nb-track"><i class="nb-band" style="left:${pct(pb)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i><i class="nb-sleep" style="left:${pct(b)}%;width:${(pct(w) - pct(b)).toFixed(2)}%"></i></div>
     <div class="nb-times"><span style="left:${pct(b)}%">${E.fmtTime(n.bed)}</span><span style="right:${(100 - pct(w)).toFixed(2)}%">${E.fmtTime(n.wake)}</span></div></div>`;
 }
+// A pause coming up in the next month
+function nextPause() {
+  const pz = S.st.pauses.find((x) => x.from > S.cur && x.from <= E.addDays(S.cur, 31));
+  return pz ? `<button class="pause-next" data-act="pause" data-id="${esc(pz.id)}">${ICON.pause}<span><strong>Pause planned</strong> ${esc(pauseName(pz))}, ${esc(pauseRange(pz))}</span></button>` : "";
+}
 // Nights in the last two weeks you haven't logged
 function notLogged() {
   const since = E.sinceDay(S.st), out = [];
   for (let i = 1; i <= 13; i++) {
     const d = E.addDays(S.cur, -i);
     if (since && d < since) break;
-    if (!E.nightOf(S.st, d)) out.push(d);
+    if (!E.nightOf(S.st, d) && !E.pauseOf(S.st, d)) out.push(d);
   }
   if (!out.length) return "";
   out.reverse();
@@ -752,10 +805,12 @@ function goalCards() {
   return `<section class="goals" aria-label="Nights on schedule">${goalCard(wl, wp, `<div class="wstrip" aria-hidden="true">${strip}</div>`, `data-act="week" data-start="${ws}"`)}${goalCard(ml, mp, mp.goal ? bar(mp.hits / mp.goal.n) : "", `data-act="month" data-month="${mk}"`)}</section>`;
 }
 function goalCard(label, p, viz, attrs) {
+  if (p.status === "paused") return `<button class="gcard paused" ${attrs}><span class="g-label">${label}</span><span class="g-big">Paused</span><span class="g-of">every night, so no goal</span>${viz}<span class="g-status">${ICON.pause}Not counted</span></button>`;
   const big = p.goal ? `${p.hits}<span>${p.hits <= p.goal.n ? " of" : ", goal"} ${p.goal.n}</span>` : `${p.hits}`;
   const status = p.status === "hit" ? `<span class="good-t">${ICON.check}Goal hit</span>` : p.status === "miss" ? `<span class="bad-t">${ICON.x}${p.over ? "Missed" : "Out of reach"}</span>`
     : p.status === "open" ? `<span>${p.need} more to go</span>` : `<span class="link">Set a goal</span>`;
-  return `<button class="gcard ${p.status}" ${p.status === "none" ? 'data-act="settings"' : attrs}><span class="g-label">${label}</span><span class="g-big">${big}</span><span class="g-of">nights on schedule${p.goal && p.goal.from ? `<small>Counted from ${E.fmtMD(p.goal.from)}</small>` : ""}</span>${viz}<span class="g-avg">${p.avg !== null ? `Avg ${E.fmtDur(p.avg)} a night` : "No nights logged"}</span><span class="g-status">${status}</span></button>`;
+  const notes = (p.goal && p.goal.from ? `<small>Counted from ${E.fmtMD(p.goal.from)}</small>` : "") + (p.paused ? `<small>${plural(p.paused, "night")} paused</small>` : "");
+  return `<button class="gcard ${p.status}" ${p.status === "none" ? 'data-act="settings"' : attrs}><span class="g-label">${label}</span><span class="g-big">${big}</span><span class="g-of">nights on schedule${notes}</span>${viz}<span class="g-avg">${p.avg !== null ? `Avg ${E.fmtDur(p.avg)} a night` : "No nights logged"}</span><span class="g-status">${status}</span></button>`;
 }
 // "4 of 5", or "6, goal 5" once you've beaten it
 const ofGoal = (hits, n) => (hits <= n ? `${hits} of ${n}` : `${hits}, goal ${n}`);
@@ -779,7 +834,7 @@ function timeline() {
   let lo = E.bedPos(sc.bed), hi = lo + E.sleepMins(sc.bed, sc.wake);
   for (const d of days) {
     const n = E.nightOf(st, d);
-    if (!n) continue;
+    if (!n || E.pauseOf(st, d)) continue;
     const b = E.bedPos(n.bed), pb = E.bedPos(n.planBed);
     lo = Math.min(lo, b, pb); hi = Math.max(hi, b + E.nightMins(n), pb + E.sleepMins(n.planBed, n.planWake));
   }
@@ -791,6 +846,8 @@ function timeline() {
   const rows = days.map((d) => {
     const n = E.nightOf(st, d), [pbT, pwT] = plan(n), pb = E.bedPos(pbT), pw = pb + E.sleepMins(pbT, pwT);
     const band = `<i class="tl-band" style="left:${pct(pb).toFixed(2)}%;width:${(pct(pw) - pct(pb)).toFixed(2)}%"></i>`;
+    const pz = E.pauseOf(st, d);
+    if (pz) return `<li><button class="tl-row paused" data-act="pause" data-id="${esc(pz.id)}" aria-label="${esc(nightName(d))}: paused, ${esc(pauseName(pz))}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}<span class="tl-none">${ICON.pause}${esc(pauseName(pz))}</span></span><span class="tl-dur">–</span></button></li>`;
     if (!n) {
       const before = !since || d < since;
       return `<li><button class="tl-row ${before ? "before" : "unlogged"}" data-act="night" data-date="${d}" aria-label="${esc(nightName(d))}: ${before ? "before you started" : "not logged"}"><span class="tl-day">${shortDay(d)}</span><span class="tl-track">${grid}${band}${before ? "" : `<span class="tl-none">Not logged</span>`}</span><span class="tl-dur">–</span></button></li>`;
@@ -811,30 +868,35 @@ function viewCalendar() {
   const st = S.st, mk = S.calMonth || E.monthKey(S.cur), ms = E.monthStart(mk), me = E.monthEnd(mk);
   const mp = E.periodStatus(st, "month", ms, me, S.cur);
   let grid = DOW2.map((x) => `<span class="dow" aria-hidden="true">${x}</span>`).join("") + `<span class="dow" aria-hidden="true">Week</span>`;
-  for (const ws of E.monthWeeks(mk)) {
+  const weeks = E.monthWeeks(mk), anyPause = E.pausedIn(st, weeks[0], E.addDays(weeks[weeks.length - 1], 6)) > 0;
+  for (const ws of weeks) {
     const we = E.addDays(ws, 6);
     for (const d of E.eachDay(ws, we)) grid += dayCell(d, ms, me);
     const p = E.periodStatus(st, "week", ws, we, S.cur), since = E.sinceDay(st), future = ws > S.cur || (!p.logged && (!since || we < since));
     const res = p.status === "hit" ? ", goal hit" : p.status === "miss" ? ", goal missed" : "";
-    grid += `<button class="wk ${p.status}" data-act="week" data-start="${ws}"${future ? " disabled" : ""} aria-label="Week of ${esc(E.fmtRange(ws, we))}: ${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits} nights on schedule${p.avg !== null ? `, average ${esc(E.fmtDur(p.avg))}` : ""}${res}"><span class="wv">${future || (!p.logged && p.status === "none") ? "" : p.goal ? `${p.hits}/${p.goal.n}` : p.hits}</span><span class="wp">${p.avg !== null ? E.fmtDurShort(p.avg) : ""}</span></button>`;
+    if (p.status === "paused") grid += `<button class="wk paused" data-act="week" data-start="${ws}" aria-label="Week of ${esc(E.fmtRange(ws, we))}: paused"><span class="wv">${ICON.pause}</span><span class="wp">Paused</span></button>`;
+    else grid += `<button class="wk ${p.status}" data-act="week" data-start="${ws}"${future ? " disabled" : ""} aria-label="Week of ${esc(E.fmtRange(ws, we))}: ${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits} nights on schedule${p.avg !== null ? `, average ${esc(E.fmtDur(p.avg))}` : ""}${res}"><span class="wv">${future || (!p.logged && p.status === "none") ? "" : p.goal ? `${p.hits}/${p.goal.n}` : p.hits}</span><span class="wp">${p.avg !== null ? E.fmtDurShort(p.avg) : ""}</span></button>`;
   }
   const nav = `<div class="cal-nav"><button class="icon-btn" data-act="cal" data-d="-1" aria-label="Previous month">${ICON.left}</button><h1 class="cal-title">${esc(E.fmtMonth(mk))}</h1><button class="icon-btn" data-act="cal" data-d="1" aria-label="Next month">${ICON.right}</button><span class="spacer"></span>${mk === E.monthKey(S.cur) ? "" : `<button class="btn ghost sm" data-act="cal-now">This month</button>`}</div>`;
   return `${nav}${periodCard(mp, "month", 'data-act="settings"')}<section class="calcard"><div class="cal">${grid}</div>
-    <p class="legend"><span><i class="sw hit"></i>On schedule</span><span><i class="sw miss"></i>Missed</span><span><i class="sw unlogged"></i>Not logged</span></p>
+    <p class="legend"><span><i class="sw hit"></i>On schedule</span><span><i class="sw miss"></i>Missed</span><span><i class="sw unlogged"></i>Not logged</span>${anyPause ? `<span><i class="sw paused"></i>Paused</span>` : ""}</p>
     <p class="legend sub">The week column is nights on schedule against your weekly goal, and the average sleep.</p></section>`;
 }
 function dayCell(d, ms, me) {
   const s = E.nightStatus(S.st, d, S.cur), n = E.nightOf(S.st, d);
-  const val = n ? E.fmtDurShort(E.nightMins(n)) : s === "unlogged" ? "–" : "";
+  const val = s === "paused" ? "" : n ? E.fmtDurShort(E.nightMins(n)) : s === "unlogged" ? "–" : "";
   const cls = ["day", s, d < ms || d > me ? "out" : "", d === S.cur ? "last" : ""].filter(Boolean).join(" ");
-  const what = n ? `${n.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "not logged" : s === "future" ? "coming up" : "before you started";
-  return `<button class="${cls}" data-act="night" data-date="${d}"${s === "future" ? " disabled" : ""} aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}: ${what}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${val}</span></button>`;
+  const pz = s === "paused" ? E.pauseOf(S.st, d) : null;
+  const what = pz ? `paused, ${pauseName(pz)}` : n ? `${n.hit ? "on schedule" : "missed"}, ${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "not logged" : s === "future" ? "coming up" : "before you started";
+  return `<button class="${cls}" ${pz ? `data-act="pause" data-id="${esc(pz.id)}" data-date="${d}"` : `data-act="night" data-date="${d}"`}${s === "future" ? " disabled" : ""} aria-label="${esc(nightName(d))}, ${esc(E.fmtMD(d))}: ${what}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${val}</span></button>`;
 }
 // A week or month: nights on schedule against the goal, green once it's hit and red once it can't be
 function periodCard(p, kind, goalAttr) {
+  if (p.status === "paused") return `<div class="pcard paused"><div class="pc-top"><p class="pc-big"><strong>Paused</strong><span>every night this ${kind}, so there's no goal</span></p><span class="pill">${ICON.pause}Not counted</span></div></div>`;
   const status = p.status === "hit" ? `<span class="pill hit">${ICON.check}Goal hit</span>` : p.status === "miss" ? `<span class="pill miss">${ICON.x}${p.over ? `Missed by ${plural(p.need, "night")}` : "Out of reach"}</span>`
     : p.status === "open" ? `<span class="pill">${p.need} more to go</span>` : `<button class="link" ${goalAttr}>Set a ${kind}ly goal</button>`;
-  const foot = p.logged ? `Avg ${E.fmtDur(p.avg)} a night, ${E.fmtDur(p.mins)} in all. ${p.logged} of ${plural(p.happened, "night")} logged.` : p.happened ? `No nights logged yet, ${plural(p.happened, "night")} so far.` : "Nothing to log yet.";
+  const foot = (p.logged ? `Avg ${E.fmtDur(p.avg)} a night, ${E.fmtDur(p.mins)} in all. ${p.logged} of ${plural(p.happened, "night")} logged.` : p.happened ? `No nights logged yet, ${plural(p.happened, "night")} so far.` : "Nothing to log yet.")
+    + (p.paused ? ` ${plural(p.paused, "night")} paused and left out.` : "");
   return `<div class="pcard ${p.status}"><div class="pc-top"><p class="pc-big"><strong>${p.goal ? ofGoal(p.hits, p.goal.n) : p.hits}</strong><span>nights on schedule${p.goal && p.goal.from ? `, from ${E.fmtMD(p.goal.from)}` : ""}</span></p>${status}</div>${p.goal ? bar(p.hits / p.goal.n) : ""}<p class="pc-foot">${foot}</p></div>`;
 }
 function openWeek(ws) {
@@ -843,7 +905,8 @@ function openWeek(ws) {
   const draw = () => {
     const p = E.periodStatus(S.st, "week", ws, we, S.cur);
     const rows = E.eachDay(ws, we).map((d) => {
-      const n = E.nightOf(S.st, d), s = E.nightStatus(S.st, d, S.cur);
+      const n = E.nightOf(S.st, d), s = E.nightStatus(S.st, d, S.cur), pz = s === "paused" ? E.pauseOf(S.st, d) : null;
+      if (pz) return `<li><button class="srow" data-x="pause" data-id="${esc(pz.id)}"><span class="st-ic paused">${ICON.pause}</span><span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${esc(pauseName(pz))}</span></span><span class="sr-side muted">Paused</span></button></li>`;
       const side = n ? `${E.fmtDur(E.nightMins(n))}` : s === "unlogged" ? "Not logged" : s === "future" ? "" : "–";
       const icon = n ? `<span class="st-ic ${n.hit ? "hit" : "miss"}">${n.hit ? ICON.check : ICON.x}</span>` : `<span class="st-ic"></span>`;
       return `<li><button class="srow" data-x="night" data-date="${d}"${s === "future" ? " disabled" : ""}>${icon}<span class="sr-main"><strong>${esc(nightName(d))}</strong><span>${n ? `${E.fmtTime(n.bed)} to ${E.fmtTime(n.wake)}` : esc(E.fmtMD(d))}</span></span><span class="sr-side">${side}</span></button></li>`;
@@ -855,6 +918,7 @@ function openWeek(ws) {
     const el = e.target.closest("[data-x]");
     if (!el) return;
     if (el.dataset.x === "night") openNight(el.dataset.date);
+    else if (el.dataset.x === "pause") openPause(el.dataset.id);
     else if (el.dataset.x === "goal") openSettings();
   });
 }
@@ -862,6 +926,8 @@ function openWeek(ws) {
 // ---------- One night ----------
 function openNight(d, mode) {
   if (!E.isDate(d) || d > S.cur) return;
+  const pz = E.pauseOf(S.st, d);
+  if (pz) { openPause(pz.id); return; }
   const n0 = E.nightOf(S.st, d), plan = n0 ? { bed: n0.planBed, wake: n0.planWake } : S.st.sched;
   if (!plan) { toast("Set your sleep schedule first."); openSettings(); return; }
   const sh = openSheet({ title: nightName(d) });
@@ -914,6 +980,51 @@ function openNight(d, mode) {
   };
 }
 
+// ---------- Pauses ----------
+// For stretches you can't keep the schedule (travel, a busy week): those nights aren't asked about and don't count either way
+function openPause(id) {
+  const pz0 = id ? S.st.pauses.find((x) => x.id === id) : null;
+  if (id && !pz0) return;
+  const sh = openSheet({ title: pz0 ? "Change pause" : "Plan a pause" });
+  const from0 = pz0 ? pz0.from : E.addDays(S.cur, 1), to0 = pz0 ? pz0.to : E.addDays(S.cur, 3);
+  sh.body.innerHTML = field("Reason", `<input id="pz-note" maxlength="40" autocomplete="off" autocapitalize="sentences" value="${esc(pz0 ? pz0.note : "")}" placeholder="Travel, Black Friday…">`, "Optional") +
+    `<div class="grid2">${field("First night", `<input type="date" id="pz-from" value="${from0}">`)}${field("Last night", `<input type="date" id="pz-to" value="${to0}">`)}</div>
+    <p class="nt-live" id="pz-live" aria-live="polite"></p>
+    <p class="muted small">Paused nights aren't asked about and are left out of your goals, averages and totals. A week or month with paused nights gets a smaller goal, to fit the nights that are left.</p>
+    <p class="form-err" id="pz-err" role="alert" hidden></p>`;
+  sh.setFoot(pz0 ? `<button class="btn ghost danger-t" data-x="delete">${ICON.trash}Remove</button><button class="btn night" data-x="save">Save</button>` : `<button class="btn night block" data-x="save">Plan pause</button>`);
+  const B = sh.body;
+  const live = () => {
+    const a = $("#pz-from", B).value, b = $("#pz-to", B).value;
+    $("#pz-err", B).hidden = true;
+    $("#pz-live", B).textContent = E.isDate(a) && E.isDate(b) && a <= b ? `${nightName(a)} to ${nightName(b)}, ${plural(E.diffDays(a, b) + 1, "night")}` : "";
+  };
+  B.addEventListener("input", live); B.addEventListener("change", live); live();
+  sh.foot.onclick = (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el) return;
+    const prev = clone(S.st);
+    if (el.dataset.x === "delete") { S.st.pauses = S.st.pauses.filter((x) => x.id !== pz0.id); sh.close(true); commit(`Removed ${pauseName(pz0)}`, prev); return; }
+    const a = $("#pz-from", B).value, b = $("#pz-to", B).value, note = $("#pz-note", B).value.trim().slice(0, 40);
+    const err = (m) => { const x = $("#pz-err", B); x.textContent = m; x.hidden = false; };
+    if (!E.isDate(a) || !E.isDate(b)) return err("Pick the first and last night.");
+    if (b < a) return err("The last night can't be before the first.");
+    if (E.diffDays(a, b) > 365) return err("A pause can be up to a year.");
+    const pz = { id: pz0 ? pz0.id : uid("p"), from: a, to: b, note };
+    S.st.pauses = S.st.pauses.filter((x) => x.id !== pz.id).concat([pz]).sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0));
+    sh.close(true);
+    commit(pz0 ? "Pause saved" : `Pause planned: ${pauseName(pz)}, ${pauseRange(pz)}`, prev);
+  };
+}
+function pauseRows() {
+  const list = S.st.pauses.slice().sort((a, b) => (a.from < b.from ? 1 : -1)).slice(0, 6);
+  if (!list.length) return "";
+  return `<ul class="srows">${list.map((pz) => {
+    const when = pz.from > S.cur ? "Planned" : pz.to < S.cur ? "Done" : "On now";
+    return `<li><button class="srow" data-x="pz" data-id="${esc(pz.id)}"><span class="st-ic paused">${ICON.pause}</span><span class="sr-main"><strong>${esc(pauseName(pz))}</strong><span>${esc(pauseRange(pz))}, ${plural(E.diffDays(pz.from, pz.to) + 1, "night")}</span></span><span class="sr-side muted">${when}</span></button></li>`;
+  }).join("")}</ul>`;
+}
+
 // ---------- Settings ----------
 function lastLine() { const m = meta(); const n = Object.keys(S.st.nights).length; return `${m.lastBackup ? `Last backup ${stamp(m.lastBackup)}.` : "No backup yet."} ${plural(n, "night")} saved.`; }
 async function openSettings() {
@@ -929,6 +1040,10 @@ async function openSettings() {
     <div class="grid2">${field("Each week", `<span class="unit-in"><input id="st-week" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.weekN || ""}" placeholder="None"><span>of 7</span></span>`)}${field("Each month", `<span class="unit-in"><input id="st-month" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${g.monthN || ""}" placeholder="None"><span>nights</span></span>`)}</div>
     <p class="muted small">Nights on schedule. Leave a box empty for no goal. A change counts from this week and month on.</p>
     <p class="form-err" id="st-err" role="alert" hidden></p>
+    <h3 class="h3">Pauses</h3>
+    <p class="muted small">For times you can't keep your schedule, like travel or a busy week. Paused nights don't count either way.</p>
+    <div id="st-pauses">${pauseRows()}</div>
+    <button class="btn ghost block" data-x="new-pause">${ICON.plus}Plan a pause</button>
     <h3 class="h3">Your data</h3>
     <p class="small">${esc(storage)}</p>
     <button class="btn ghost block" id="st-backup">${ICON.download}Download a backup</button>
@@ -937,6 +1052,13 @@ async function openSettings() {
     <p class="muted small" id="st-last">${esc(lastLine())}</p>`;
   const B = sh.body, errEl = $("#st-err", B);
   const fail = (m) => { errEl.textContent = m; errEl.hidden = false; };
+  sh.refresh = () => { $("#st-pauses", B).innerHTML = pauseRows(); };
+  B.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-x]");
+    if (!el) return;
+    if (el.dataset.x === "new-pause") openPause(null);
+    else if (el.dataset.x === "pz") openPause(el.dataset.id);
+  });
   const setSched = () => {
     const bed = $("#st-bed", B).value, wake = $("#st-wake", B).value, m = schedError(bed, wake);
     if (m) return fail(m);
@@ -977,7 +1099,7 @@ async function openSettings() {
     try { d = JSON.parse(await f.text()); } catch (err) { d = null; }
     if (!d || d.app !== "sleep-tracker" || !d.state || typeof d.state !== "object") { box.innerHTML = `<p class="form-err">That file isn't a Sleep Tracker backup.</p>`; return; }
     const ns = E.normState(d.state, S.cur), dates = Object.keys(ns.nights).sort();
-    box.innerHTML = `<div class="restore"><p>This backup has ${plural(dates.length, "night")}${dates.length ? ` from ${esc(withYear(dates[0]))} to ${esc(withYear(dates[dates.length - 1]))}` : ""}${ns.sched ? `, and a schedule of ${esc(E.fmtTime(ns.sched.bed))} to ${esc(E.fmtTime(ns.sched.wake))}` : ""}. Restoring replaces everything on this phone with it.</p><div class="row-btns"><button class="btn ghost sm" data-x="no">Cancel</button><button class="btn night sm" data-x="yes">Restore</button></div></div>`;
+    box.innerHTML = `<div class="restore"><p>This backup has ${plural(dates.length, "night")}${dates.length ? ` from ${esc(withYear(dates[0]))} to ${esc(withYear(dates[dates.length - 1]))}` : ""}${ns.sched ? `, and a schedule of ${esc(E.fmtTime(ns.sched.bed))} to ${esc(E.fmtTime(ns.sched.wake))}` : ""}${ns.pauses.length ? `, with ${plural(ns.pauses.length, "pause")}` : ""}. Restoring replaces everything on this phone with it.</p><div class="row-btns"><button class="btn ghost sm" data-x="no">Cancel</button><button class="btn night sm" data-x="yes">Restore</button></div></div>`;
     $("[data-x=no]", box).onclick = () => { box.innerHTML = ""; };
     $("[data-x=yes]", box).onclick = async () => {
       S.st = ns;
